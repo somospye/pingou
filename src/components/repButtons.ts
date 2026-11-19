@@ -67,14 +67,25 @@ export default class RepButtons extends ComponentCommand {
 
 		const pending = await pendingRepRepository.findById(pendingId);
 		if (!pending) {
-			return ctx.editResponse({
+			return ctx.followup({
 				content: "Este punto de rep ya fue procesado.",
-				embeds: [],
-				components: [],
+				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		await pendingRepRepository.deleteById(pendingId);
+		if (pending.receiverId === ctx.author.id) {
+			return ctx.followup({
+				content: "No puedes aprobar un punto de rep para ti.",
+				flags: MessageFlags.Ephemeral,
+			});
+		}
+
+		if (!(await pendingRepRepository.takeById(pendingId))) {
+			return ctx.followup({
+				content: "Este punto de rep ya fue procesado.",
+				flags: MessageFlags.Ephemeral,
+			});
+		}
 
 		const { points, addedRoles } = await reputationService.addRepAndCheckRoles(
 			ctx.client,

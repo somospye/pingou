@@ -12,8 +12,10 @@ export class ReputationRepository {
 		points = 1,
 		reason = "ayuda",
 	) {
-		await db.insert(repHistory).values({ issuedBy, userId, reason, points });
-		return await usersRepository.incrementRep(userId, points);
+		return await db.transaction(async (tx) => {
+			await tx.insert(repHistory).values({ issuedBy, userId, reason, points });
+			return await usersRepository.incrementRep(userId, points, tx);
+		});
 	}
 
 	async removeReputation(
@@ -22,10 +24,12 @@ export class ReputationRepository {
 		points = 1,
 		reason = "manual",
 	) {
-		await db
-			.insert(repHistory)
-			.values({ issuedBy, userId, reason, points: -points });
-		return await usersRepository.decrementRep(userId, points);
+		return await db.transaction(async (tx) => {
+			await tx
+				.insert(repHistory)
+				.values({ issuedBy, userId, reason, points: -points });
+			return await usersRepository.decrementRep(userId, points, tx);
+		});
 	}
 
 	async getReputation(userId: string) {

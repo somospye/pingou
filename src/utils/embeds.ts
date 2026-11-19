@@ -752,27 +752,34 @@ export const Embeds = {
 	},
 
 	repLogEmbed(data: CreateRepLogI): Embed {
+		const amount = data.amount ?? 1;
+		const removed = amount < 0;
+		const count = Math.abs(amount);
 		const roleText =
 			data.newRoles.length > 0
 				? `\nNuevo rol: ${data.newRoles.map((r) => `<@&${r}>`).join(", ")}`
 				: "";
+		const reasonText = data.reason ? `\nMotivo: ${data.reason}` : "";
+		const description = `${roleText}${reasonText}`.trim();
 		return new Embed()
-			.setTitle("Punto de reputación otorgado")
-			.setColor("Green")
+			.setTitle(
+				`${count} punto${count === 1 ? "" : "s"} de reputación ${removed ? "quitado" : "otorgado"}${count === 1 ? "" : "s"}`,
+			)
+			.setColor(removed ? "Red" : "Green")
 			.addFields([
 				{
-					name: "Ayudante",
+					name: removed ? "Usuario" : "Ayudante",
 					value: `<@${data.receiverId}> (${data.receiverName})`,
 					inline: true,
 				},
 				{ name: "Puntos totales", value: `**${data.points}**`, inline: true },
 				{
-					name: "Otorgado por",
+					name: removed ? "Quitado por" : "Otorgado por",
 					value: `<@${data.giverId}> (${data.giverName})`,
 					inline: false,
 				},
 			])
-			.setDescription(roleText || undefined)
+			.setDescription(description || undefined)
 			.setTimestamp();
 	},
 

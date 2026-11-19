@@ -47,7 +47,9 @@ export default class RemoveRepCommand extends Command {
 
 		if (user.bot) {
 			return ctx.write({
-				embeds: [Embeds.errorEmbed("Error", "No podés quitarle rep a un bot.")],
+				embeds: [
+					Embeds.errorEmbed("Error", "No puedes quitarle rep a un bot."),
+				],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
@@ -108,6 +110,7 @@ export default class RemoveRepCommand extends Command {
 				points,
 				receiverId: user.id,
 				receiverName: user.name,
+				amount: -amount,
 			})
 			.catch(console.error);
 
@@ -117,7 +120,7 @@ export default class RemoveRepCommand extends Command {
 			embeds: [
 				Embeds.successEmbed(
 					"Reputación removida",
-					cleanString`Se quit${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"}* de reputación a <@${user.id}>.
+					cleanString`Se quit${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"} de reputación a <@${user.id}>.
                     Puntos actuales: **${points}**
                     ${removedRoles.length > 0 ? `Rol removido: ${removedRoles.map((r) => `<@&${r}>`).join(", ")}` : ""}`,
 				),

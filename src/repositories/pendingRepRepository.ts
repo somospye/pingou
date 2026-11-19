@@ -35,6 +35,15 @@ export class PendingRepRepository {
 		return await db.delete(pendingRep).where(eq(pendingRep.id, id));
 	}
 
+	/** Borra y devuelve el pendiente. Si dos clics llegan a la vez, solo uno lo recibe. */
+	async takeById(id: string) {
+		const results = await db
+			.delete(pendingRep)
+			.where(eq(pendingRep.id, id))
+			.returning();
+		return results[0];
+	}
+
 	async deleteByMessageId(notifMsgId: string) {
 		return await db
 			.delete(pendingRep)

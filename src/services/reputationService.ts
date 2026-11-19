@@ -10,6 +10,9 @@ export interface CreateRepLogI {
 	giverName: string;
 	points: number;
 	newRoles: string[];
+	/** Puntos dados (negativo si se quitaron). Por defecto 1 */
+	amount?: number;
+	reason?: string;
 }
 
 export interface AddRep {

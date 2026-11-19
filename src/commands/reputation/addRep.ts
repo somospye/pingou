@@ -47,14 +47,14 @@ export default class AddRepCommand extends Command {
 
 		if (user.bot) {
 			return ctx.write({
-				embeds: [Embeds.errorEmbed("Error", "No podés darle rep a un bot.")],
+				embeds: [Embeds.errorEmbed("Error", "No puedes darle rep a un bot.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
 		if (user.id === ctx.author.id) {
 			return ctx.write({
-				embeds: [Embeds.errorEmbed("Error", "No te podés dar rep vos mismo.")],
+				embeds: [Embeds.errorEmbed("Error", "No puedes darte rep a ti mismo.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
@@ -117,6 +117,7 @@ export default class AddRepCommand extends Command {
 				points,
 				receiverId: user.id,
 				receiverName: user.name,
+				amount,
 			})
 			.catch(console.error);
 
@@ -126,7 +127,7 @@ export default class AddRepCommand extends Command {
 			embeds: [
 				Embeds.successEmbed(
 					"Reputación agregada",
-					cleanString`Se agreg${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"}* de reputación a <@${user.id}>.
+					cleanString`Se agreg${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"} de reputación a <@${user.id}>.
                     Puntos actuales: **${points}**
                     ${addedRoles.length > 0 ? `Nuevo rol: ${addedRoles.map((r) => `<@&${r}>`).join(", ")}` : ""}`,
 				),
