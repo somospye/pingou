@@ -25,6 +25,7 @@ export const CONFIG = {
 		NOVATO: "780597611496865792",
 		PEPEDOWN: "1302062476266967201",
 		BUMP: "1501756330669510857",
+		CHALLENGE_CREATOR: "1399767438350090260",
 	},
 	RESTRICTIONS: {
 		VOZ: "1307455233814823014",
@@ -47,6 +48,7 @@ export const CONFIG = {
 		REP_LOG: "932871373280395314",
 		CHAT_PROGRAMADORES: "807385882868580392",
 		MEMES: "783188322087993346",
+		CHALLENGES: "1550556400990822491",
 	},
 	MEMES_REACTIONS: ["796227219591921704", "♻️", "💤"] as string[],
 	CATEGORIES: {
@@ -83,6 +85,12 @@ export const CONFIG = {
 		EXPIRY_HOURS: 24,
 		// Rep tiers desde este puntaje (Veterano+) pueden iniciar votaciones
 		TRUST_MIN_REP_POINTS: 80,
+	},
+	// /add-rep para creadores de retos: solo dentro de una publicación del
+	// foro CHANNELS.CHALLENGES. Los admins no tienen estos límites.
+	CHALLENGES: {
+		MAX_POINTS: 10,
+		MAX_USES_PER_POST: 5,
 	},
 	REP_TIERS: [
 		{ minPoints: 1, roleId: "806755636288815115" }, // Iniciante
