@@ -36,7 +36,7 @@ export async function handleAiMention(message: Message, client: UsingClient): Pr
 	}
 
 	const current = await runtime.services.rateLimit.getCooldown(userId, COOLDOWN_KEY);
-	const remaining = current ? current.expiresAt.getTime() - Date.now() : 0;
+	const remaining = current ? current.expiresAt.getTime() - runtime.clock.now().getTime() : 0;
 	if (remaining >= SHORT_WAIT_MS) {
 		await message
 			.reply({

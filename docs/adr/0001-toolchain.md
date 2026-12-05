@@ -23,7 +23,7 @@ capas y la paridad funcional.
 6. **Puertos** (`DiscordApi`, `AiProvider`) para desacoplar Seyfert y el SDK de OpenAI de la lógica.
 7. **Guardrails de IA** deterministas + planner: redacción de secretos, política de contenido,
    delimitación de fuentes, validación SSRF y fallback entre modelos.
-8. **Cobertura** con umbral 85% líneas / 80% funciones; los adaptadores de Discord se cubren con
+8. **Cobertura** con umbral 85% líneas / 85% funciones; los adaptadores de Discord se cubren con
    tests de handlers + un test de arquitectura que importa todos los módulos.
 
 ## Consecuencias

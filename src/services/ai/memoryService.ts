@@ -56,7 +56,7 @@ export class AiMemoryService {
 	}
 
 	async getRecentSources(userId: string): Promise<AiSource[]> {
-		return this.repo.getRecentSources(userId);
+		return this.repo.getRecentSources(userId, this.clock.now());
 	}
 
 	async saveSources(key: string, urls: readonly string[]): Promise<void> {
@@ -65,7 +65,7 @@ export class AiMemoryService {
 	}
 
 	async getSources(key: string): Promise<string[] | null> {
-		return this.repo.getSources(key);
+		return this.repo.getSources(key, this.clock.now());
 	}
 
 	async getSummary(conversationKey: string): Promise<string | null> {

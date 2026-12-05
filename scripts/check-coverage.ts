@@ -25,7 +25,7 @@ if (!match?.[1] || !match[2]) {
 const functions = Number.parseFloat(match[1]);
 const lines = Number.parseFloat(match[2]);
 const MIN_LINES = 85;
-const MIN_FUNCTIONS = 80;
+const MIN_FUNCTIONS = 85;
 console.log(`\nCobertura: ${lines}% líneas (mín ${MIN_LINES}), ${functions}% funciones (mín ${MIN_FUNCTIONS})`);
 if (lines < MIN_LINES || functions < MIN_FUNCTIONS) {
 	console.error("Cobertura por debajo del umbral.");

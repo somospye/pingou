@@ -90,10 +90,10 @@ export class AiRepository {
 			.onConflictDoUpdate({ target: aiSources.key, set: { urls: [...urls], expiresAt } });
 	}
 
-	async getSources(key: string): Promise<string[] | null> {
+	async getSources(key: string, now = new Date()): Promise<string[] | null> {
 		const [row] = await this.db.select().from(aiSources).where(eq(aiSources.key, key)).limit(1);
 		if (!row) return null;
-		if (row.expiresAt.getTime() <= Date.now()) {
+		if (row.expiresAt.getTime() <= now.getTime()) {
 			await this.db.delete(aiSources).where(eq(aiSources.key, key));
 			return null;
 		}
@@ -114,14 +114,14 @@ export class AiRepository {
 			});
 	}
 
-	async getRecentSources(userId: string): Promise<AiSource[]> {
+	async getRecentSources(userId: string, now = new Date()): Promise<AiSource[]> {
 		const [row] = await this.db
 			.select()
 			.from(aiRecentSources)
 			.where(eq(aiRecentSources.userId, userId))
 			.limit(1);
 		if (!row) return [];
-		if (row.expiresAt.getTime() <= Date.now()) {
+		if (row.expiresAt.getTime() <= now.getTime()) {
 			await this.db.delete(aiRecentSources).where(eq(aiRecentSources.userId, userId));
 			return [];
 		}

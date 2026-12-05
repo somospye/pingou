@@ -86,7 +86,7 @@ Discord y poné `ENABLE_MESSAGE_CONTENT=true`.
 
 ```bash
 bun test                 # unit + integración + handlers
-bun run test:coverage    # cobertura con umbral (85% líneas / 80% funciones)
+bun run test:coverage    # cobertura con umbral (85% líneas / 85% funciones)
 bun run typecheck
 bun run lint
 bun run verify           # lint + typecheck + tests + build
