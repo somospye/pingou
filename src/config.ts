@@ -86,11 +86,22 @@ export const CONFIG = {
 		// Rep tiers desde este puntaje (Veterano+) pueden iniciar votaciones
 		TRUST_MIN_REP_POINTS: 80,
 	},
-	// /add-rep para creadores de retos: solo dentro de una publicación del
-	// foro CHANNELS.CHALLENGES. Los admins no tienen estos límites.
+	// /add-rep para creadores de retos: solo dentro de una publicación que
+	// abrieron en el foro CHANNELS.CHALLENGES. Los admins no tienen estos límites.
 	CHALLENGES: {
 		MAX_POINTS: 10,
 		MAX_USES_PER_POST: 5,
+	},
+	// Topes de rep en las últimas 24 horas. Los admins no tienen topes y su rep
+	// no cuenta para el de nadie.
+	REP_LIMITS: {
+		// Máximo por comando, solo para que un número enorme no rompa la base
+		ADMIN_MAX_POINTS: 1000,
+		// Lo que una persona puede recibir de quienes no son admins
+		RECEIVER_PER_DAY: 25,
+		// Lo que un moderador o helper puede dar en total y a la misma persona
+		STAFF_PER_DAY: 20,
+		STAFF_PER_RECEIVER_PER_DAY: 5,
 	},
 	REP_TIERS: [
 		{ minPoints: 1, roleId: "806755636288815115" }, // Iniciante

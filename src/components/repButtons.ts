@@ -7,8 +7,12 @@ import {
 import { ButtonStyle, MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { pendingRepRepository } from "@/repositories/pendingRepRepository";
+import { RepDeniedError } from "@/repositories/reputationRepository";
 import { reputationService } from "@/services/reputationService";
 import { Embeds, hasEmbed } from "@/utils/embeds";
+
+/** Otro clic tomó el pendiente antes que este. */
+class PendingTakenError extends Error {}
 
 type RawEmbed = {
 	fields?: Array<{ name: string; value: string; inline?: boolean }>;
@@ -65,13 +69,16 @@ export default class RepButtons extends ComponentCommand {
 
 		await ctx.deferUpdate();
 
-		const pending = await pendingRepRepository.findById(pendingId);
-		if (!pending) {
+		const alreadyProcessed = async () => {
+			await this.refreshNotification(ctx);
 			return ctx.followup({
 				content: "Este punto de rep ya fue procesado.",
 				flags: MessageFlags.Ephemeral,
 			});
-		}
+		};
+
+		const pending = await pendingRepRepository.findById(pendingId);
+		if (!pending) return alreadyProcessed();
 
 		if (pending.receiverId === ctx.author.id) {
 			return ctx.followup({
@@ -80,21 +87,34 @@ export default class RepButtons extends ComponentCommand {
 			});
 		}
 
-		if (!(await pendingRepRepository.takeById(pendingId))) {
-			return ctx.followup({
-				content: "Este punto de rep ya fue procesado.",
-				flags: MessageFlags.Ephemeral,
-			});
-		}
+		const isAdmin = (ctx.member?.roles.keys ?? []).includes(CONFIG.ROLES.ADMIN);
 
-		const { points, addedRoles } = await reputationService.addRepAndCheckRoles(
-			ctx.client,
-			{
+		let result: Awaited<
+			ReturnType<typeof reputationService.addRepAndCheckRoles>
+		>;
+		try {
+			result = await reputationService.addRepAndCheckRoles(ctx.client, {
 				guildId,
 				receiverId: pending.receiverId,
 				giverId: ctx.author.id,
-			},
-		);
+				limits: isAdmin ? undefined : "staff",
+				// Tomar el pendiente dentro de la transacción: si la rep no se da,
+				// el pendiente sigue ahí para aprobarlo después
+				beforeInsert: async (tx) => {
+					if (!(await pendingRepRepository.takeById(pendingId, tx))) {
+						throw new PendingTakenError();
+					}
+				},
+			});
+		} catch (err) {
+			if (err instanceof PendingTakenError) return alreadyProcessed();
+			if (!(err instanceof RepDeniedError)) throw err;
+			return ctx.followup({
+				content: `**${err.title}**\n${err.detail}`,
+				flags: MessageFlags.Ephemeral,
+			});
+		}
+		const { points, addedRoles } = result;
 
 		let receiverName = pending.receiverId;
 		try {
@@ -139,14 +159,28 @@ export default class RepButtons extends ComponentCommand {
 			})
 			.catch(console.error);
 
+		await this.refreshNotification(ctx, index);
+	}
+
+	/**
+	 * Rehace los botones del aviso con los pendientes que quedan. Si se pasa
+	 * `approvedIndex`, tacha esa línea y anota quién dio el rep.
+	 */
+	private async refreshNotification(
+		ctx: ComponentContext<typeof this.componentType>,
+		approvedIndex?: string,
+	) {
+		const notifMsgId = ctx.interaction.message.id;
 		const remaining = await pendingRepRepository.findByMessageId(notifMsgId);
 		const embeds = ctx.interaction.message.embeds;
 
 		const existingEmbed = (hasEmbed(embeds) ? embeds[0] : {}) as RawEmbed;
 		const fields = (existingEmbed.fields ?? []).map((f) => {
-			if (f.name !== "POSIBLES AYUDANTES") return f;
+			if (approvedIndex === undefined || f.name !== "POSIBLES AYUDANTES") {
+				return f;
+			}
 			const lines = f.value.split("\n");
-			const btnIdx = Number(index);
+			const btnIdx = Number(approvedIndex);
 			if (lines[btnIdx] !== undefined) {
 				lines[btnIdx] =
 					`~~${lines[btnIdx]}~~ ✅ Rep dado por <@${ctx.author.id}>`;
@@ -173,10 +207,12 @@ export default class RepButtons extends ComponentCommand {
 				.setStyle(ButtonStyle.Secondary),
 		]);
 
-		await ctx.editResponse({
-			embeds: [updatedEmbed],
-			components: [row],
-		});
+		await ctx
+			.editResponse({
+				embeds: [updatedEmbed],
+				components: [row],
+			})
+			.catch(console.error);
 	}
 
 	private async handleReject(ctx: ComponentContext<typeof this.componentType>) {

@@ -18,7 +18,7 @@ export class UsersRepository {
 		return existing[0] ?? { userId, rep: 0, repEmpleos: 0 };
 	}
 
-	/** Suma (o resta, con puntos negativos) rep y crea al usuario si no existe. */
+	/** Suma rep y crea al usuario si no existe. */
 	async incrementRep(
 		userId: string,
 		points: number,
@@ -35,12 +35,21 @@ export class UsersRepository {
 		return result[0]?.rep ?? 0;
 	}
 
+	/** Resta rep sin bajar de 0 y crea al usuario si no existe. */
 	async decrementRep(
 		userId: string,
 		points: number,
 		executor: DbExecutor = db,
 	) {
-		return await this.incrementRep(userId, -points, executor);
+		const result = await executor
+			.insert(users)
+			.values({ userId, rep: 0 })
+			.onConflictDoUpdate({
+				target: users.userId,
+				set: { rep: sql`GREATEST(${users.rep} - ${points}, 0)` },
+			})
+			.returning();
+		return result[0]?.rep ?? 0;
 	}
 
 	async getTopRep(limit = 10) {

@@ -22,7 +22,7 @@ const options = {
 		description: "Cantidad de puntos a quitar (por defecto 1)",
 		required: false,
 		min_value: 1,
-		max_value: 100,
+		max_value: CONFIG.REP_LIMITS.ADMIN_MAX_POINTS,
 	}),
 };
 
@@ -41,35 +41,25 @@ const options = {
 @Middlewares(["auth"])
 export default class RemoveRepCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
-		const { usuario: user, cantidad: amountRaw = 1 } = ctx.options;
+		const { usuario: user, cantidad: amount = 1 } = ctx.options;
 		const guildId = ctx.guildId;
 		if (!guildId || !ctx.member) return;
 
-		if (user.bot) {
-			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed("Error", "No puedes quitarle rep a un bot."),
-				],
+		const fail = (title: string, detail: string) =>
+			ctx.write({
+				embeds: [Embeds.errorEmbed(title, detail)],
 				flags: MessageFlags.Ephemeral,
 			});
-		}
+
+		if (user.bot) return fail("Error", "No puedes quitarle rep a un bot.");
 
 		const userRoles = ctx.member.roles.keys ?? [];
-		const isAdmin =
-			CONFIG.ROLES.ADMIN && userRoles.includes(CONFIG.ROLES.ADMIN);
-		const amount = isAdmin ? amountRaw : 1;
-
-		if (!isAdmin && amountRaw > 1) {
-			await ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Sin permiso",
-						"Solo los admins pueden quitar más de 1 punto a la vez.",
-					),
-				],
-				flags: MessageFlags.Ephemeral,
-			});
-			return;
+		const isAdmin = userRoles.includes(CONFIG.ROLES.ADMIN);
+		if (!isAdmin && amount > 1) {
+			return fail(
+				"Sin permiso",
+				"Solo los admins pueden quitar más de 1 punto a la vez.",
+			);
 		}
 
 		const { points, removedRoles } =

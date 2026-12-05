@@ -1,5 +1,5 @@
 import { eq, like } from "drizzle-orm";
-import { db } from "@/database";
+import { type DbExecutor, db } from "@/database";
 import { pendingRep } from "@/database/schemas/pendingRep";
 
 interface Data {
@@ -36,8 +36,8 @@ export class PendingRepRepository {
 	}
 
 	/** Borra y devuelve el pendiente. Si dos clics llegan a la vez, solo uno lo recibe. */
-	async takeById(id: string) {
-		const results = await db
+	async takeById(id: string, executor: DbExecutor = db) {
+		const results = await executor
 			.delete(pendingRep)
 			.where(eq(pendingRep.id, id))
 			.returning();

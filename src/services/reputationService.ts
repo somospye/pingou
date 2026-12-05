@@ -1,6 +1,9 @@
 import type { GuildMemberStructure, UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
-import { reputationRepository } from "@/repositories/reputationRepository";
+import {
+	type AddReputationOptions,
+	reputationRepository,
+} from "@/repositories/reputationRepository";
 import { Embeds } from "@/utils/embeds";
 
 export interface CreateRepLogI {
@@ -15,7 +18,7 @@ export interface CreateRepLogI {
 	reason?: string;
 }
 
-export interface AddRep {
+export interface AddRep extends AddReputationOptions {
 	guildId: string;
 	receiverId: string;
 	giverId: string;
@@ -33,7 +36,15 @@ export class ReputationService {
 		addedRoles: string[];
 		removedRoles: string[];
 	}> {
-		const { guildId, receiverId, giverId, amount = 1, reason = "ayuda" } = data;
+		const {
+			guildId,
+			receiverId,
+			giverId,
+			amount = 1,
+			reason = "ayuda",
+			limits,
+			beforeInsert,
+		} = data;
 
 		const prevPoints = await reputationRepository.getReputation(receiverId);
 		const points = await reputationRepository.addReputation(
@@ -41,6 +52,7 @@ export class ReputationService {
 			giverId,
 			amount,
 			reason,
+			{ limits, beforeInsert },
 		);
 
 		let member: GuildMemberStructure;

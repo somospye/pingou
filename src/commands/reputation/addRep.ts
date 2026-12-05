@@ -10,9 +10,13 @@ import {
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { challengeRepository } from "@/repositories/challengeRepository";
+import { RepDeniedError } from "@/repositories/reputationRepository";
 import { reputationService } from "@/services/reputationService";
 import { Embeds } from "@/utils/embeds";
 import { cleanString } from "@/utils/string";
+
+const { MAX_POINTS, MAX_USES_PER_POST } = CONFIG.CHALLENGES;
+const { ADMIN_MAX_POINTS } = CONFIG.REP_LIMITS;
 
 const options = {
 	usuario: createUserOption({
@@ -23,19 +27,20 @@ const options = {
 		description: "Cantidad de puntos a agregar (por defecto 1)",
 		required: false,
 		min_value: 1,
+		max_value: ADMIN_MAX_POINTS,
 	}),
 };
 
-const { MAX_POINTS, MAX_USES_PER_POST } = CONFIG.CHALLENGES;
-
 /**
  * Reglas según quién lo usa:
- * - Admin: cualquier cantidad, en cualquier canal.
- * - Creador de retos, dentro de una publicación del foro de retos: hasta
- *   MAX_POINTS por vez y MAX_USES_PER_POST usos por publicación.
- * - Moderador o helper: 1 punto, en cualquier canal.
- * - Creador de retos (sin otro rol) fuera del foro: se le pide usarlo en una
- *   publicación de retos.
+ * - Admin: hasta ADMIN_MAX_POINTS por vez, en cualquier canal y sin topes
+ *   diarios. Su rep no cuenta para los topes de nadie.
+ * - Creador de retos, dentro de una publicación que abrió en el foro de retos:
+ *   hasta MAX_POINTS por vez y MAX_USES_PER_POST usos por publicación.
+ * - Moderador o helper: 1 punto, en cualquier canal, con los topes de
+ *   CONFIG.REP_LIMITS.
+ * - Quien recibe no puede pasar de REP_LIMITS.RECEIVER_PER_DAY en 24 horas
+ *   sumando todo lo que no viene de admins.
  */
 @Declare({
 	name: "add-rep",
@@ -75,57 +80,50 @@ export default class AddRepCommand extends Command {
 		);
 		const isCreator = userRoles.includes(CONFIG.ROLES.CHALLENGE_CREATOR);
 
-		let inChallengePost = false;
+		let inChallengeThread = false;
+		let ownsThread = false;
 		if (!isAdmin && isCreator) {
-			const channel = await ctx.client.channels
-				.fetch(ctx.channelId)
-				.catch(() => null);
-			inChallengePost =
-				!!channel?.isThread() &&
-				channel.parentId === CONFIG.CHANNELS.CHALLENGES;
+			const channel = await ctx.channel().catch(() => null);
+			if (
+				channel?.isThread() &&
+				channel.parentId === CONFIG.CHANNELS.CHALLENGES
+			) {
+				inChallengeThread = true;
+				ownsThread = channel.ownerId === ctx.author.id;
+			}
 		}
-
-		const challengeLimits = `Ahí puedes dar hasta ${MAX_POINTS} de rep por vez, ${MAX_USES_PER_POST} veces por publicación.`;
+		const inChallengePost = inChallengeThread && ownsThread;
 
 		if (!isAdmin && !inChallengePost) {
 			if (!isStaff) {
-				return fail(
-					"Úsalo dentro de una publicación de retos",
-					`Abre una publicación en <#${CONFIG.CHANNELS.CHALLENGES}> y usa el comando ahí. ${challengeLimits}`,
-				);
+				return inChallengeThread
+					? fail(
+							"Esta publicación no es tuya",
+							"Solo puedes dar rep en las publicaciones de retos que abriste tú.",
+						)
+					: fail(
+							"Úsalo dentro de una publicación de retos",
+							`Abre una publicación en <#${CONFIG.CHANNELS.CHALLENGES}> y usa el comando ahí. En tus publicaciones puedes dar hasta ${MAX_POINTS} de rep por vez, ${MAX_USES_PER_POST} veces por publicación.`,
+						);
 			}
 			if (amount > 1) {
 				return fail(
 					"Sin permiso",
 					isCreator
-						? `Fuera de los retos solo puedes dar 1 punto a la vez. En <#${CONFIG.CHANNELS.CHALLENGES}> puedes dar hasta ${MAX_POINTS}.`
+						? `Fuera de tus retos solo puedes dar 1 punto a la vez. En tus publicaciones de <#${CONFIG.CHANNELS.CHALLENGES}> puedes dar hasta ${MAX_POINTS}.`
 						: "Solo los admins pueden dar más de 1 punto a la vez.",
 				);
 			}
 		}
 
-		let challengeUse: { id: number; used: number } | null = null;
-		if (inChallengePost) {
-			if (amount > MAX_POINTS) {
-				return fail(
-					"Demasiados puntos",
-					`En los retos puedes dar hasta ${MAX_POINTS} de rep por vez.`,
-				);
-			}
-			challengeUse = await challengeRepository.reserveUse({
-				threadId: ctx.channelId,
-				userId: user.id,
-				points: amount,
-				givenBy: ctx.author.id,
-			});
-			if (!challengeUse) {
-				return fail(
-					"Esta publicación ya no tiene usos",
-					`Ya se usó ${MAX_USES_PER_POST} veces. Si hace falta dar más rep, pídeselo a un admin.`,
-				);
-			}
+		if (inChallengePost && amount > MAX_POINTS) {
+			return fail(
+				"Demasiados puntos",
+				`En los retos puedes dar hasta ${MAX_POINTS} de rep por vez.`,
+			);
 		}
 
+		let challengeUses = 0;
 		let result: Awaited<
 			ReturnType<typeof reputationService.addRepAndCheckRoles>
 		>;
@@ -135,13 +133,25 @@ export default class AddRepCommand extends Command {
 				receiverId: user.id,
 				giverId: ctx.author.id,
 				amount,
-				reason: inChallengePost ? "reto" : "manual",
+				reason: isAdmin ? "admin" : inChallengePost ? "reto" : "manual",
+				limits: isAdmin ? undefined : inChallengePost ? "receiver" : "staff",
+				// El uso del reto va en la misma transacción que la rep
+				beforeInsert: inChallengePost
+					? async (tx) => {
+							challengeUses = await challengeRepository.reserveUse(
+								{
+									threadId: ctx.channelId,
+									userId: user.id,
+									points: amount,
+									givenBy: ctx.author.id,
+								},
+								tx,
+							);
+						}
+					: undefined,
 			});
 		} catch (err) {
-			// El uso no cuenta si la rep no se dio
-			if (challengeUse) {
-				await challengeRepository.deleteUse(challengeUse.id).catch(() => {});
-			}
+			if (err instanceof RepDeniedError) return fail(err.title, err.detail);
 			throw err;
 		}
 		const { points, addedRoles } = result;
@@ -189,7 +199,7 @@ export default class AddRepCommand extends Command {
 					cleanString`Se agreg${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"} de reputación a <@${user.id}>.
                     Puntos actuales: **${points}**
                     ${addedRoles.length > 0 ? `Nuevo rol: ${addedRoles.map((r) => `<@&${r}>`).join(", ")}` : ""}
-                    ${challengeUse ? `Usos en esta publicación: **${challengeUse.used}/${MAX_USES_PER_POST}**` : ""}`,
+                    ${challengeUses > 0 ? `Usos en esta publicación: **${challengeUses}/${MAX_USES_PER_POST}**` : ""}`,
 				),
 			],
 			flags: MessageFlags.Ephemeral,

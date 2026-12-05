@@ -768,7 +768,11 @@ export const Embeds = {
 			.setColor(removed ? "Red" : "Green")
 			.addFields([
 				{
-					name: removed ? "Usuario" : "Ayudante",
+					name: removed
+						? "Usuario"
+						: data.reason === "reto"
+							? "Participante"
+							: "Ayudante",
 					value: `<@${data.receiverId}> (${data.receiverName})`,
 					inline: true,
 				},
