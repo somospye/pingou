@@ -1,79 +1,78 @@
-import { eq, sql } from "drizzle-orm";
-import { db } from "@/database";
-import { users } from "@/database/schemas/users";
+import { desc, eq, sql } from "drizzle-orm";
+import type { AppDatabase } from "@/database/client";
+import { users } from "@/database/schema/core";
+
+export interface UserRow {
+	userId: string;
+	rep: number;
+	repEmpleos: number;
+}
 
 export class UsersRepository {
-	async findOrCreate(userId: string) {
-		const results = await db
+	constructor(private readonly db: AppDatabase) {}
+
+	async findOrCreate(userId: string): Promise<UserRow> {
+		const [created] = await this.db
 			.insert(users)
 			.values({ userId })
 			.onConflictDoNothing()
 			.returning();
-		if (results[0]) return results[0];
-		const existing = await db
-			.select()
+		if (created) return created;
+		const [existing] = await this.db.select().from(users).where(eq(users.userId, userId)).limit(1);
+		return existing ?? { userId, rep: 0, repEmpleos: 0 };
+	}
+
+	async incrementRep(userId: string, points: number): Promise<number> {
+		const [row] = await this.db
+			.insert(users)
+			.values({ userId, rep: points })
+			.onConflictDoUpdate({
+				target: users.userId,
+				set: { rep: sql`${users.rep} + ${points}` },
+			})
+			.returning({ rep: users.rep });
+		return row?.rep ?? 0;
+	}
+
+	async decrementRep(userId: string, points: number): Promise<number> {
+		return this.incrementRep(userId, -points);
+	}
+
+	async incrementRepEmpleos(userId: string, points: number): Promise<number> {
+		const [row] = await this.db
+			.insert(users)
+			.values({ userId, repEmpleos: points })
+			.onConflictDoUpdate({
+				target: users.userId,
+				set: { repEmpleos: sql`${users.repEmpleos} + ${points}` },
+			})
+			.returning({ repEmpleos: users.repEmpleos });
+		return row?.repEmpleos ?? 0;
+	}
+
+	async getRep(userId: string): Promise<number> {
+		const [row] = await this.db
+			.select({ rep: users.rep })
 			.from(users)
 			.where(eq(users.userId, userId))
 			.limit(1);
-		return existing[0] ?? { userId, rep: 0, repEmpleos: 0 };
+		return row?.rep ?? 0;
 	}
 
-	async incrementRep(userId: string, points: number) {
-		await this.findOrCreate(userId);
-		const result = await db
-			.update(users)
-			.set({ rep: sql`${users.rep} + ${points}` })
-			.where(eq(users.userId, userId))
-			.returning();
-		return result[0]?.rep ?? 0;
-	}
-
-	async decrementRep(userId: string, points: number) {
-		await this.findOrCreate(userId);
-		const result = await db
-			.update(users)
-			.set({ rep: sql`${users.rep} - ${points}` })
-			.where(eq(users.userId, userId))
-			.returning();
-		return result[0]?.rep ?? 0;
-	}
-
-	async getTopRep(limit = 10) {
-		const result = await db
-			.select()
+	async getRepEmpleos(userId: string): Promise<number> {
+		const [row] = await this.db
+			.select({ repEmpleos: users.repEmpleos })
 			.from(users)
-			.orderBy(sql`${users.rep} DESC`)
+			.where(eq(users.userId, userId))
+			.limit(1);
+		return row?.repEmpleos ?? 0;
+	}
+
+	async getTopRep(limit = 10): Promise<Array<{ userId: string; rep: number }>> {
+		return this.db
+			.select({ userId: users.userId, rep: users.rep })
+			.from(users)
+			.orderBy(desc(users.rep))
 			.limit(limit);
-		return result;
-	}
-
-	async incrementRepEmpleos(userId: string, points: number) {
-		await this.findOrCreate(userId);
-		const result = await db
-			.update(users)
-			.set({ repEmpleos: sql`${users.repEmpleos} + ${points}` })
-			.where(eq(users.userId, userId))
-			.returning();
-		return result[0]?.repEmpleos ?? 0;
-	}
-
-	async getRep(userId: string) {
-		const result = await db
-			.select()
-			.from(users)
-			.where(eq(users.userId, userId))
-			.limit(1);
-		return result[0]?.rep ?? 0;
-	}
-
-	async getRepEmpleos(userId: string) {
-		const result = await db
-			.select()
-			.from(users)
-			.where(eq(users.userId, userId))
-			.limit(1);
-		return result[0]?.repEmpleos ?? 0;
 	}
 }
-
-export const usersRepository = new UsersRepository();

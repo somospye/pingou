@@ -1,38 +1,35 @@
-import { ActionRow, Button, type Message, type UsingClient } from "seyfert";
-import { ButtonStyle } from "seyfert/lib/types";
+import type { Message, UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
-import { pendingRepRepository } from "@/repositories/pendingRepRepository";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { repApproveRow } from "@/discord/components";
+import { repNotificationEmbed } from "@/discord/embeds";
 
-function normalizeText(text: string): string {
+type MentionUser = { id: string; username: string; bot?: boolean };
+
+function normalize(text: string): string {
 	return text
 		.toLowerCase()
 		.normalize("NFD")
-		.replace(/[̀-ͯ]/g, "")
+		.replace(/[\u0300-\u036f]/g, "")
 		.replace(/\s+/g, " ")
 		.trim();
 }
 
 function containsThanks(text: string): boolean {
-	const normalized = normalizeText(text);
-	return CONFIG.OTHER.THANKS_TERMS.some((term) =>
-		new RegExp(`\\b${term}\\b`).test(normalized),
-	);
+	const value = normalize(text);
+	return CONFIG.OTHER.THANKS_TERMS.some((term) => new RegExp(`\\b${term}\\b`).test(value));
 }
 
-/**
- * Detecta agradecimientos ("gracias", "thx", etc.) en canales permitidos
- * y publica una notificación de reputación pendiente con botones de
- * aprobar/rechazar para staff. Devuelve true si el mensaje contenía un
- * agradecimiento (incluso si el canal no era válido o no había receptor),
- * para que index.ts no siga procesando.
- */
-export async function handleThanks(
-	message: Message,
-	client: UsingClient,
-): Promise<boolean> {
-	if (!CONFIG.CHANNELS.REP_NOTIFICATION) return false;
+function mentionUsers(message: Message): MentionUser[] {
+	const users = message.mentions.users as unknown;
+	if (Array.isArray(users)) return users as MentionUser[];
+	if (users instanceof Map) return [...users.values()] as MentionUser[];
+	if (users && typeof users === "object") return Object.values(users) as MentionUser[];
+	return [];
+}
 
+export async function handleThanks(message: Message, client: UsingClient): Promise<boolean> {
+	if (!CONFIG.CHANNELS.REP_NOTIFICATION) return false;
 	const content = message.content ?? "";
 	if (!containsThanks(content)) return false;
 
@@ -40,138 +37,74 @@ export async function handleThanks(
 	const guildId = message.guildId;
 	if (!guildId) return true;
 
-	// Solo escuchar canales permitidos
-	try {
-		const channel = (await client.channels.fetch(message.channelId)) as {
-			id: string;
-			parentId?: string;
-		} | null;
-		if (!channel) return true;
+	const channel = await client.channels.fetch(message.channelId).catch(() => null);
+	if (!channel) return true;
+	const allowed =
+		channel.id === CONFIG.CHANNELS.CHAT_PROGRAMADORES ||
+		("parentId" in channel && channel.parentId === CONFIG.CATEGORIES.FORUMS) ||
+		("parentId" in channel && channel.parentId
+			? await client.channels
+					.fetch(channel.parentId)
+					.then((parent) => "parentId" in parent && parent.parentId === CONFIG.CATEGORIES.FORUMS)
+					.catch(() => false)
+			: false);
+	if (!allowed) return true;
 
-		const allowed =
-			// Canal explícitamente permitido
-			channel.id === CONFIG.CHANNELS.CHAT_PROGRAMADORES ||
-			// Texto directo bajo la categoría FOROS
-			channel.parentId === CONFIG.CATEGORIES.FORUMS ||
-			// Thread de un canal foro que está bajo la categoría FOROS
-			(channel.parentId
-				? await client.channels
-						.fetch(channel.parentId)
-						.then(
-							(p) =>
-								(p as { parentId?: string } | null)?.parentId ===
-								CONFIG.CATEGORIES.FORUMS,
-						)
-						.catch(() => false)
-				: false);
-
-		if (!allowed) return true;
-	} catch {
-		return true;
-	}
-
-	// 1. Explicit @mentions
-	const mentionsArray = Array.isArray(message.mentions.users)
-		? message.mentions.users
-		: [
-				...(
-					message.mentions.users as Map<
-						string,
-						{ id: string; username: string; bot?: boolean }
-					>
-				).values(),
-			];
-	const explicitMentions = mentionsArray
-		.filter((u: { id: string; bot?: boolean }) => !u.bot && u.id !== giverId)
+	const explicitMentions = mentionUsers(message)
+		.filter((user) => !user.bot && user.id !== giverId)
 		.slice(0, 4);
-
-	// 2. Reply target
 	const replyAuthor = message.referencedMessage?.author;
 	const replyReceiver =
-		replyAuthor && !replyAuthor.bot && replyAuthor.id !== giverId
-			? replyAuthor
-			: null;
+		replyAuthor && !replyAuthor.bot && replyAuthor.id !== giverId ? replyAuthor : null;
 
-	let receiverUsers: Array<{ id: string; username: string }> = [];
-
+	let receiverUsers: MentionUser[] = [];
 	if (explicitMentions.length > 0) {
 		receiverUsers = explicitMentions;
 	} else if (replyReceiver) {
-		receiverUsers = [replyReceiver];
+		receiverUsers = [{ id: replyReceiver.id, username: replyReceiver.username }];
 	} else {
-		// Busca en los últimos 30 mensajes usuarios que le respondieron al giver
-		try {
-			const recentMsgs = await client.messages.list(message.channelId, {
-				limit: 30,
-			});
-			const seen = new Set<string>();
-			for (const msg of recentMsgs) {
-				if (msg.id === message.id) continue;
-				if (msg.author.bot || msg.author.id === giverId) continue;
-				if (msg.referencedMessage?.author?.id !== giverId) continue;
-				if (seen.has(msg.author.id)) continue;
-				seen.add(msg.author.id);
-				receiverUsers.push(msg.author);
-				if (receiverUsers.length >= 4) break;
-			}
-		} catch {
-			return true;
+		const recent = await client.messages.list(message.channelId, { limit: 30 }).catch(() => []);
+		const seen = new Set<string>();
+		for (const item of recent) {
+			if (item.id === message.id) continue;
+			if (item.author.bot || item.author.id === giverId) continue;
+			if (item.referencedMessage?.author?.id !== giverId) continue;
+			if (seen.has(item.author.id)) continue;
+			seen.add(item.author.id);
+			receiverUsers.push({ id: item.author.id, username: item.author.username });
+			if (receiverUsers.length >= 4) break;
 		}
 	}
-
 	if (receiverUsers.length === 0) return true;
 
 	const messageUrl = `https://discord.com/channels/${guildId}/${message.channelId}/${message.id}`;
-	const referencedContent = message.referencedMessage?.content ?? null;
-
-	const receivers = receiverUsers.map(
-		(u: { id: string; username: string }) => ({
-			id: u.id,
-			name: u.username,
-		}),
-	);
-
-	const notifEmbed = Embeds.repNotificationEmbed({
+	const embed = repNotificationEmbed({
 		giverId,
 		giverName: message.author.username,
-		receivers,
+		receivers: receiverUsers.map((user) => ({ id: user.id, name: user.username })),
 		messageUrl,
 		channelId: message.channelId,
 		thanksContent: content,
-		referencedContent,
+		referencedContent: message.referencedMessage?.content ?? null,
 	});
 
-	const approveButtons = receivers.map((_r, i) =>
-		new Button()
-			.setCustomId(`rep-approve-${i}`)
-			.setLabel(`${i + 1}`)
-			.setStyle(ButtonStyle.Primary),
-	);
-
-	const eliminarButton = new Button()
-		.setCustomId("rep-reject-all")
-		.setLabel("Eliminar")
-		.setStyle(ButtonStyle.Secondary);
-
-	const row = new ActionRow<Button>().setComponents([
-		...approveButtons,
-		eliminarButton,
-	]);
-
-	const notifMsg = await client.messages.write(
-		CONFIG.CHANNELS.REP_NOTIFICATION,
-		{ embeds: [notifEmbed], components: [row] },
-	);
+	const runtime = getRuntime();
+	const notification = await runtime.discord.sendMessage(CONFIG.CHANNELS.REP_NOTIFICATION, {
+		embeds: [embed],
+		components: [repApproveRow(receiverUsers)],
+	});
 
 	await Promise.all(
-		receivers.map((r, i) =>
-			pendingRepRepository.create({
-				id: `${notifMsg.id}-${i}`,
-				giverId,
-				receiverId: r.id,
-				originalMessageId: message.id,
-				originalChannelId: message.channelId,
-			}),
+		receiverUsers.map((receiver, index) =>
+			runtime.repos.reputation
+				.createPending({
+					id: `${notification.id}-${index}`,
+					giverId,
+					receiverId: receiver.id,
+					originalMessageId: message.id,
+					originalChannelId: message.channelId,
+				})
+				.catch((error) => runtime.logger.error({ error }, "failed to create pending rep")),
 		),
 	);
 

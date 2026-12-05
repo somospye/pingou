@@ -1,7 +1,7 @@
-.PHONY: prepare.docker prepare.podman db fmt-terraform
+.PHONY: prepare.docker prepare.podman db fmt-terraform test verify
 
 prepare.docker:
-	sudo docker-compose up -d
+	docker compose up -d
 	@sleep 2
 	$(MAKE) db
 
@@ -10,10 +10,14 @@ prepare.podman:
 	@sleep 2
 	$(MAKE) db
 
-db: 
-	bun db:generate
-	bun db:migrate
-	bun db:push
+db:
+	bun run db:migrate
+
+test:
+	bun test
+
+verify:
+	bun run verify
 
 fmt-terraform:
 	terraform fmt --recursive

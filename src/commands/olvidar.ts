@@ -8,15 +8,8 @@ import {
 	TextDisplay,
 } from "seyfert";
 import { ButtonStyle, MessageFlags } from "seyfert/lib/types";
-import {
-	AI_FORGET_CANCEL_ID,
-	AI_FORGET_CONFIRM_PREFIX,
-} from "@/components/aiForgetButton";
+import { CUSTOM_IDS } from "@/discord/customIds";
 
-/**
- * Pide confirmación antes de borrar el historial de IA del usuario. El
- * borrado lo hace `aiForgetButton.ts` al tocar "Borrar".
- */
 @Declare({
 	name: "olvidar",
 	description: "Borra tu historial de conversación con la IA de Pingou",
@@ -33,11 +26,11 @@ export default class OlvidarCommand extends Command {
 						),
 						new ActionRow<Button>().setComponents([
 							new Button()
-								.setCustomId(`${AI_FORGET_CONFIRM_PREFIX}:${ctx.author.id}`)
+								.setCustomId(CUSTOM_IDS.aiForgetConfirm(ctx.author.id))
 								.setLabel("Borrar")
 								.setStyle(ButtonStyle.Danger),
 							new Button()
-								.setCustomId(AI_FORGET_CANCEL_ID)
+								.setCustomId(CUSTOM_IDS.aiForgetCancel)
 								.setLabel("Cancelar")
 								.setStyle(ButtonStyle.Secondary),
 						]),

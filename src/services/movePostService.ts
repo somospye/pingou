@@ -1,9 +1,11 @@
-import type { UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
-import { pendingPostMoveRepository } from "@/repositories/pendingPostMoveRepository";
-import { Embeds } from "@/utils/embeds";
+import type { Clock } from "@/core/clock";
+import type { Logger } from "@/core/logger";
+import type { DiscordApi } from "@/core/ports";
+import { postMovedEmbed } from "@/discord/embeds";
+import type { CommunityRepository, PendingMoveRow } from "@/repositories/communityRepository";
 
-export interface ExecuteMoveI {
+export interface ExecuteMoveInput {
 	threadId: string;
 	threadName: string;
 	sourceForumId: string;
@@ -13,8 +15,28 @@ export interface ExecuteMoveI {
 }
 
 export class MovePostService {
-	async getPending(threadId: string) {
-		return await pendingPostMoveRepository.findByThreadId(threadId);
+	constructor(
+		private readonly repo: CommunityRepository,
+		private readonly discord: DiscordApi,
+		private readonly clock: Clock,
+		private readonly logger: Logger,
+	) {}
+
+	async getPending(threadId: string): Promise<PendingMoveRow | null> {
+		const pending = await this.repo.findPendingMove(threadId);
+		if (!pending) return null;
+		if (this.isExpired(pending)) {
+			await this.repo.deletePendingMove(threadId);
+			return null;
+		}
+		return pending;
+	}
+
+	isExpired(pending: Pick<PendingMoveRow, "createdAt">): boolean {
+		return (
+			pending.createdAt.getTime() + CONFIG.POST_MOVE.EXPIRY_HOURS * 60 * 60 * 1000 <
+			this.clock.now().getTime()
+		);
 	}
 
 	async createPending(data: {
@@ -22,69 +44,48 @@ export class MovePostService {
 		targetForumId: string;
 		reason: string;
 		initiatorId: string;
-	}) {
-		return await pendingPostMoveRepository.create(data);
+	}): Promise<void> {
+		await this.repo.createPendingMove(data);
 	}
 
-	async addVote(threadId: string, voterId: string) {
-		return await pendingPostMoveRepository.addVoter(threadId, voterId);
+	async addVote(threadId: string, voterId: string): Promise<PendingMoveRow | null> {
+		return this.repo.addMoveVoter(threadId, voterId);
 	}
 
-	async deletePending(threadId: string) {
-		return await pendingPostMoveRepository.deleteByThreadId(threadId);
+	async deletePending(threadId: string): Promise<PendingMoveRow[]> {
+		return this.repo.deletePendingMove(threadId);
 	}
 
-	async cleanupExpired() {
+	async cleanupExpired(): Promise<void> {
 		const cutoff = new Date(
-			Date.now() - CONFIG.POST_MOVE.EXPIRY_HOURS * 60 * 60 * 1000,
+			this.clock.now().getTime() - CONFIG.POST_MOVE.EXPIRY_HOURS * 60 * 60 * 1000,
 		);
-		return await pendingPostMoveRepository.deleteOlderThan(cutoff);
+		await this.repo.deleteOldMoves(cutoff);
 	}
 
-	// Discord no permite mover hilos entre foros: recreamos el post en el
-	// foro destino (las respuestas no se migran) y borramos el original.
-	async executeMove(client: UsingClient, data: ExecuteMoveI) {
-		// El mensaje inicial de un post de foro comparte id con el hilo
-		const starter = await client.messages
-			.fetch(data.threadId, data.threadId)
-			.catch(() => null);
-
+	async executeMove(data: ExecuteMoveInput): Promise<{ id: string }> {
+		const starter = await this.discord.fetchMessage(data.threadId, data.threadId).catch(() => null);
 		let content =
-			starter?.content ||
-			"*No se pudo recuperar el contenido original del post.*";
-		const attachmentUrls = starter?.attachments.map((a) => a.url) ?? [];
-		if (attachmentUrls.length) {
-			content += `\n${attachmentUrls.join("\n")}`;
+			starter?.content?.trim() || "*No se pudo recuperar el contenido original del post.*";
+		if (starter?.attachments.length) {
+			content += `\n${starter.attachments.map((attachment) => attachment.url).join("\n")}`;
 		}
 
-		const newThread = await client.channels.thread(
-			data.targetForumId,
-			{
-				name: data.threadName,
-				message: {
-					content: content.slice(0, 2000),
-					embeds: [
-						Embeds.postMovedEmbed({
-							sourceForumId: data.sourceForumId,
-							movedById: data.movedById,
-							reason: data.reason,
-						}),
-					],
-				},
-			},
-			"Post moved from another forum",
-		);
+		const thread = await this.discord.createForumPost(data.targetForumId, data.threadName, {
+			content: content.slice(0, 2000),
+			embeds: [
+				postMovedEmbed({
+					sourceForumId: data.sourceForumId,
+					movedById: data.movedById,
+					reason: data.reason,
+				}),
+			],
+		});
 
-		await client.channels
-			.delete(data.threadId, {
-				reason: `Post moved to forum ${data.targetForumId}`,
-			})
-			.catch((err) => console.error("Failed to delete original post:", err));
-
-		await pendingPostMoveRepository.deleteByThreadId(data.threadId);
-
-		return newThread;
+		await this.discord
+			.deleteChannel(data.threadId, `Post moved to forum ${data.targetForumId}`)
+			.catch((error) => this.logger.error({ error }, "failed to delete original forum post"));
+		await this.repo.deletePendingMove(data.threadId);
+		return thread;
 	}
 }
-
-export const movePostService = new MovePostService();

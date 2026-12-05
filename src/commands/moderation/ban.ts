@@ -9,37 +9,20 @@ import {
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { moderationService } from "@/services/moderationService";
-import { Embeds } from "@/utils/embeds";
-import {
-	buildDisplayUser,
-	fetchTargetMember,
-	replyModerationError,
-	validateModerationLimit,
-	validateModerationTarget,
-} from "../../utils/moderation";
+import { getRuntime } from "@/core/container";
+import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { enforceLimit, validateTarget } from "./flow";
 
 const options = {
-	usuario: createUserOption({
-		description: "El usuario a banear",
-		required: true,
-	}),
-	razon: createStringOption({
-		description: "Razón del baneo",
-		required: true,
-		min_length: 3,
-	}),
+	usuario: createUserOption({ description: "El usuario a banear", required: true }),
+	razon: createStringOption({ description: "Razón del baneo", required: true, min_length: 3 }),
 };
 
 @Declare({
 	name: "ban",
 	description: "Banea a un usuario del servidor",
 	props: {
-		requiredRoles: [
-			CONFIG.ROLES.ADMIN,
-			CONFIG.ROLES.MODERATOR,
-			CONFIG.ROLES.HELPER,
-		],
+		requiredRoles: [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER],
 	},
 })
 @Options(options)
@@ -48,72 +31,52 @@ export default class BanCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const { usuario, razon } = ctx.options;
 		const guildId = ctx.guildId;
-
 		if (!guildId) return;
-
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Error",
-						"No podés realizar esta acción sobre un bot.",
-					),
-				],
+				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
 		await ctx.deferReply(true);
-
-		if (!(await validateModerationLimit(ctx, "ban"))) return;
-
-		const targetMember = await fetchTargetMember(ctx, guildId, usuario.id);
-		if (
-			!(await validateModerationTarget(ctx, {
-				targetUserId: usuario.id,
-				targetMember,
-				requireMember: false,
-				selfActionMessage: "No puedes banearte a ti mismo.",
-			}))
-		) {
+		if (!(await enforceLimit(ctx, "ban"))) return;
+		if (!(await validateTarget(ctx, usuario.id, false, "No puedes banearte a ti mismo.")).ok)
 			return;
-		}
 
 		try {
-			await ctx.client.members.ban(guildId, usuario.id, {}, razon);
+			await ctx.client.members.ban(guildId, usuario.id, { reason: razon });
 		} catch {
-			await replyModerationError(
-				ctx,
-				"No se pudo banear al usuario. Verifica que el bot tenga permisos suficientes.",
-			);
-			return;
+			return ctx.editOrReply({
+				embeds: [
+					errorEmbed("Error", "No se pudo banear al usuario. Verifica los permisos del bot."),
+				],
+				flags: MessageFlags.Ephemeral,
+			});
 		}
 
-		const action = await moderationService.logAction({
+		const runtime = getRuntime();
+		const action = await runtime.services.moderation.logAction({
 			type: "ban",
 			targetUserId: usuario.id,
 			moderatorId: ctx.author.id,
 			guildId,
 			reason: razon,
 		});
-
-		if (!action) return;
-
-		const displayTarget = buildDisplayUser(usuario);
-		await moderationService.sendAuditLog(ctx.client, {
+		await runtime.services.moderation.sendAuditLog({
 			caseId: action.id,
 			type: "ban",
-			targetUserId: displayTarget.id,
-			targetTag: displayTarget.tag,
+			targetUserId: usuario.id,
+			targetTag: usuario.username,
 			moderatorId: ctx.author.id,
 			moderatorTag: ctx.author.username,
 			reason: razon,
-			targetAvatar: displayTarget.avatar,
+			targetAvatar: usuario.avatarURL(),
 		});
 
 		await ctx.editOrReply({
 			embeds: [
-				Embeds.successEmbed(
+				successEmbed(
 					"Usuario Baneado",
 					`**${usuario.username}** baneado.\n**Caso:** #${action.id}`,
 				),

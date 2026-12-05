@@ -10,18 +10,8 @@ export interface SystemStats {
 		speed: number;
 		load: number;
 	};
-	mem: {
-		total: number;
-		used: number;
-		free: number;
-		usedPercent: number;
-	};
-	os: {
-		platform: string;
-		distro: string;
-		release: string;
-		uptime: number;
-	};
+	mem: { total: number; used: number; free: number; usedPercent: number };
+	os: { platform: string; distro: string; release: string; uptime: number };
 	disk: Array<{
 		fs: string;
 		type: string;
@@ -39,38 +29,31 @@ export async function getSystemStats(): Promise<SystemStats> {
 	const freeMem = os.freemem();
 	const usedMem = totalMem - freeMem;
 
-	let totalLoad = 0;
 	let manufacturer = "Unknown";
 	let brand = "Unknown";
 	let speed = 0;
+	let totalIdle = 0;
+	let totalTick = 0;
 
-	if (cpus.length > 0) {
-		const cpu = cpus[0];
-		if (cpu) {
-			brand = cpu.model;
-			manufacturer = brand.split(" ")[0] || "Unknown";
-			speed = cpu.speed / 1000;
+	for (const core of cpus) {
+		if (!brand || brand === "Unknown") {
+			brand = core.model;
+			manufacturer = core.model.split(" ")[0] ?? "Unknown";
+			speed = core.speed / 1000;
 		}
-
-		let totalIdle = 0;
-		let totalTick = 0;
-		for (const core of cpus) {
-			if (!core) continue;
-			for (const type in core.times) {
-				totalTick += core.times[type as keyof typeof core.times];
-			}
-			totalIdle += core.times.idle;
+		for (const type of Object.keys(core.times) as Array<keyof typeof core.times>) {
+			totalTick += core.times[type];
 		}
-		totalLoad = totalTick > 0 ? ((totalTick - totalIdle) / totalTick) * 100 : 0;
+		totalIdle += core.times.idle;
 	}
 
-	const disks: SystemStats["disk"] = [];
+	const disk: SystemStats["disk"] = [];
 	try {
 		const stat = await fs.statfs("/");
 		const size = stat.blocks * stat.bsize;
 		const available = stat.bavail * stat.bsize;
 		const used = size - available;
-		disks.push({
+		disk.push({
 			fs: "/",
 			type: "local",
 			size,
@@ -80,7 +63,7 @@ export async function getSystemStats(): Promise<SystemStats> {
 			mount: "/",
 		});
 	} catch {
-		console.error("Failed to get disk stats");
+		// Non-POSIX filesystems may not support statfs.
 	}
 
 	return {
@@ -90,13 +73,13 @@ export async function getSystemStats(): Promise<SystemStats> {
 			cores: cpus.length,
 			physicalCores: cpus.length,
 			speed,
-			load: totalLoad,
+			load: totalTick > 0 ? ((totalTick - totalIdle) / totalTick) * 100 : 0,
 		},
 		mem: {
 			total: totalMem,
 			used: usedMem,
 			free: freeMem,
-			usedPercent: (usedMem / totalMem) * 100,
+			usedPercent: totalMem > 0 ? (usedMem / totalMem) * 100 : 0,
 		},
 		os: {
 			platform: os.platform(),
@@ -104,26 +87,26 @@ export async function getSystemStats(): Promise<SystemStats> {
 			release: os.release(),
 			uptime: os.uptime(),
 		},
-		disk: disks,
+		disk,
 	};
 }
 
 export function formatBytes(bytes: number): string {
 	const units = ["B", "KB", "MB", "GB", "TB"];
-	let i = 0;
+	let index = 0;
 	let size = bytes;
-	while (size >= 1024 && i < units.length - 1) {
+	while (size >= 1024 && index < units.length - 1) {
 		size /= 1024;
-		i++;
+		index += 1;
 	}
-	return `${size.toFixed(2)} ${units[i]}`;
+	return `${size.toFixed(2)} ${units[index]}`;
 }
 
 export function formatUptime(seconds: number): string {
 	const days = Math.floor(seconds / 86400);
 	const hours = Math.floor((seconds % 86400) / 3600);
 	const minutes = Math.floor((seconds % 3600) / 60);
-	const parts = [];
+	const parts: string[] = [];
 	if (days > 0) parts.push(`${days}d`);
 	if (hours > 0) parts.push(`${hours}h`);
 	if (minutes > 0) parts.push(`${minutes}m`);

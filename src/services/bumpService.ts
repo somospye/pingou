@@ -1,109 +1,109 @@
-import { ActionRow, Button, type Message, type UsingClient } from "seyfert";
-import { ButtonStyle } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { JobType } from "@/database/schemas/schedules";
-import {
-	bumpRepository,
-	type LastBumpType,
-} from "@/repositories/bumpRepository";
-import { Embeds, hasEmbed } from "@/utils/embeds";
-import { schedulerService } from "./scheduler";
+import type { Clock } from "@/core/clock";
+import type { Logger } from "@/core/logger";
+import type { DiscordApi } from "@/core/ports";
+import { CUSTOM_IDS } from "@/discord/customIds";
+import { successEmbed } from "@/discord/embeds";
+import type { CommunityRepository } from "@/repositories/communityRepository";
+import type { ScheduleRow } from "@/repositories/schedulerRepository";
+import type { SchedulerService } from "./schedulerService";
 
-const JOB_TYPE = JobType.BumpReminder;
-const COOLDOWN_MS = 2 * 60 * 60 * 1000; // 2 horas
-export const BUMP_BUTTON_ID = "bump-role-toggle";
-
-let cachedRoleId: string | null = null;
-
-schedulerService.register(
-	JOB_TYPE,
-	async (client: UsingClient, _userId: string) => {
-		if (!CONFIG.CHANNELS.BUMP) return;
-
-		const roleId = await bumpService.ensureBumpRole(client).catch(() => null);
-		const mention = roleId ? `<@&${roleId}> ` : "";
-
-		await client.messages
-			.write(CONFIG.CHANNELS.BUMP, {
-				content: mention,
-				embeds: [
-					Embeds.successEmbed(
-						"¡Ya se puede volver a bumpear!",
-						`Usá </bump:947088344167366698> para ganar pyecoins.`,
-						// NOTE: no se que tan viable sea esto, la ID puede cambiar.
-					),
-				],
-				allowed_mentions: roleId ? { roles: [roleId] } : undefined,
-			})
-			.catch(console.error);
-	},
-);
+const COOLDOWN_MS = 2 * 60 * 60 * 1000;
 
 export class BumpService {
-	public async addBump(userId: string): Promise<void> {
-		await bumpRepository.upsert(userId);
+	private cachedRoleId: string | null = null;
+
+	constructor(
+		private readonly repo: CommunityRepository,
+		private readonly scheduler: SchedulerService,
+		private readonly discord: DiscordApi,
+		private readonly clock: Clock,
+		private readonly logger: Logger,
+	) {
+		this.scheduler.register("bump_reminder", (job) => this.remind(job));
 	}
 
-	public async getLastBump(userId?: string): Promise<LastBumpType | undefined> {
-		return await bumpRepository.findLastBump(userId);
+	async addBump(userId: string): Promise<void> {
+		await this.repo.upsertBump(userId);
 	}
 
-	public async scheduleReminder(
-		client: UsingClient,
-		userId: string,
-	): Promise<void> {
-		await schedulerService.schedule(client, JOB_TYPE, userId, COOLDOWN_MS);
+	async getLastBump(
+		userId?: string,
+	): Promise<Awaited<ReturnType<CommunityRepository["findLastBump"]>>> {
+		return this.repo.findLastBump(userId);
 	}
 
-	public async ensureBumpRole(client: UsingClient): Promise<string | null> {
-		if (cachedRoleId) return cachedRoleId;
+	async scheduleReminder(userId: string): Promise<void> {
+		await this.scheduler.schedule("bump_reminder", userId, COOLDOWN_MS);
+	}
 
-		const guildId = CONFIG.GUILD_ID;
-		if (!guildId) return null;
-
-		const roles = await client.roles.list(guildId, true);
-		const existing = roles.find((r) => r.id === CONFIG.ROLES.BUMP);
-
+	async ensureBumpRole(): Promise<string | null> {
+		if (this.cachedRoleId) return this.cachedRoleId;
+		const roles = await this.discord.listRoles(CONFIG.GUILD_ID).catch(() => []);
+		const existing = roles.find((role) => role.id === CONFIG.ROLES.BUMP);
 		if (existing) {
-			cachedRoleId = existing.id;
-			return cachedRoleId;
+			this.cachedRoleId = existing.id;
+			return existing.id;
 		}
-
-		const created = await client.roles.create(
-			guildId,
-			{
-				name: "Recuerdame bumpear",
-			},
-			"Rol para recordatorios de bump",
-		);
-
-		cachedRoleId = created.id;
-		return cachedRoleId;
+		const created = await this.discord
+			.createRole(CONFIG.GUILD_ID, "Recuerdame bumpear", "Rol para recordatorios de bump")
+			.catch((error) => {
+				this.logger.error({ error }, "failed to create bump role");
+				return null;
+			});
+		this.cachedRoleId = created?.id ?? null;
+		return this.cachedRoleId;
 	}
 
-	public async handleBump(message: Message): Promise<void> {
-		const isSuccess =
-			hasEmbed(message.embeds) &&
-			message.embeds[0].description?.includes("Bump done!");
+	/** Handles the Disboard success message. */
+	async handleBump(message: {
+		embeds: ReadonlyArray<{ description?: string | null }>;
+		channelId: string;
+		interactionMetadata?: { user?: { id?: string } } | null;
+	}): Promise<void> {
+		const isSuccess = message.embeds.some((embed) => embed.description?.includes("Bump done!"));
 		if (!isSuccess) return;
-
-		const userId = message.interactionMetadata?.user.id;
+		const userId = message.interactionMetadata?.user?.id;
 		if (!userId) return;
 
 		await this.addBump(userId);
-		await this.scheduleReminder(message.client, userId);
+		await this.scheduleReminder(userId);
+		await this.discord
+			.sendMessage(message.channelId, {
+				content: "",
+				components: [
+					{
+						type: 1,
+						components: [
+							{
+								type: 2,
+								style: 1,
+								custom_id: CUSTOM_IDS.bumpToggle,
+								label: "Recuérdame bumpear",
+							},
+						],
+					},
+				],
+			})
+			.catch((error) => this.logger.error({ error }, "failed to send bump button"));
+	}
 
-		const button = new Button()
-			.setCustomId(BUMP_BUTTON_ID)
-			.setLabel("Recuérdame bumpear")
-			.setStyle(ButtonStyle.Primary);
+	private async remind(_job: ScheduleRow): Promise<void> {
+		if (!CONFIG.CHANNELS.BUMP) return;
+		const roleId = await this.ensureBumpRole().catch(() => null);
+		await this.discord
+			.sendMessage(CONFIG.CHANNELS.BUMP, {
+				content: roleId ? `<@&${roleId}>` : "",
+				embeds: [
+					successEmbed("¡Ya se puede volver a bumpear!", "Usá `/bump` para ganar pyecoins."),
+				],
+				allowed_mentions: roleId ? { roles: [roleId] } : { parse: [] },
+			})
+			.catch((error) => this.logger.error({ error }, "failed to send bump reminder"));
+	}
 
-		const row = new ActionRow<Button>().setComponents([button]);
-
-		await message.client.messages
-			.write(message.channelId, { components: [row] })
-			.catch(console.error);
+	/** Exposed for tests. */
+	now(): Date {
+		return this.clock.now();
 	}
 }
-
-export const bumpService = new BumpService();

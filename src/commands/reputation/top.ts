@@ -1,13 +1,7 @@
-import {
-	Command,
-	type CommandContext,
-	createIntegerOption,
-	Declare,
-	Options,
-} from "seyfert";
+import { Command, type CommandContext, createIntegerOption, Declare, Options } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
-import { usersRepository } from "@/repositories/usersRepository";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { repTopEmbed } from "@/discord/embeds";
 
 const options = {
 	limite: createIntegerOption({
@@ -18,24 +12,15 @@ const options = {
 	}),
 };
 
-@Declare({
-	name: "top",
-	description: "Muestra el top de usuarios con más reputación",
-})
+@Declare({ name: "top", description: "Muestra el top de usuarios con más reputación" })
 @Options(options)
 export default class TopCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const limit = ctx.options.limite ?? 10;
-		const topUsers = await usersRepository.getTopRep(limit);
-
+		const users = await getRuntime().repos.users.getTopRep(limit);
 		await ctx.write({
 			embeds: [
-				Embeds.repTopEmbed({
-					users: topUsers.map((u) => ({
-						userId: u.userId,
-						points: u.rep,
-					})),
-				}),
+				repTopEmbed({ users: users.map((user) => ({ userId: user.userId, points: user.rep })) }),
 			],
 			flags: MessageFlags.Ephemeral,
 		});

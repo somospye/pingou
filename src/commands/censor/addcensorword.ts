@@ -7,8 +7,8 @@ import {
 	Options,
 } from "seyfert";
 import { CONFIG } from "@/config";
-import { censorService } from "@/services/censorService";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { errorEmbed, successEmbed } from "@/discord/embeds";
 
 const options = {
 	palabra: createStringOption({
@@ -20,45 +20,31 @@ const options = {
 @Declare({
 	name: "addcensorword",
 	description: "Agrega una palabra a la lista de censura",
-	props: {
-		requiredRoles: [CONFIG.ROLES.ADMIN],
-	},
+	props: { requiredRoles: [CONFIG.ROLES.ADMIN] },
 })
 @Options(options)
 @Middlewares(["auth"])
 export default class AddCensorWordCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
-		if (!CONFIG.CENSOR_ENABLED) {
-			await ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Censura desactivada",
-						"El sistema de censura está desactivado. Actívalo en `CONFIG.CENSOR_ENABLED`.",
-					),
-				],
-			});
-			return;
-		}
-		const { palabra } = ctx.options;
-		const added = await censorService.addWord(palabra);
-		if (added) {
-			await ctx.write({
-				embeds: [
-					Embeds.successEmbed(
-						"Palabra agregada",
-						`\`${palabra}\` fue agregada a la lista de censura.`,
-					),
-				],
-			});
-		} else {
-			await ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Palabra ya existente",
-						`\`${palabra}\` ya está en la lista de censura.`,
-					),
-				],
+		const runtime = getRuntime();
+		if (!runtime.env.FEATURE_CENSOR) {
+			return ctx.write({
+				embeds: [errorEmbed("Censura desactivada", "El sistema de censura está desactivado.")],
 			});
 		}
+		const added = await runtime.services.censor.addWord(ctx.options.palabra);
+		return ctx.write({
+			embeds: [
+				added
+					? successEmbed(
+							"Palabra agregada",
+							`\`${ctx.options.palabra}\` fue agregada a la lista de censura.`,
+						)
+					: errorEmbed(
+							"Palabra ya existente",
+							`\`${ctx.options.palabra}\` ya está en la lista de censura.`,
+						),
+			],
+		});
 	}
 }

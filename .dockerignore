@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+graft
+.trail
+.git
+.github
+tests
+docs
+*.log
+.env

@@ -1,30 +1,19 @@
-import {
-	ComponentCommand,
-	type ComponentContext,
-	Label,
-	Modal,
-	TextInput,
-} from "seyfert";
+import { ComponentCommand, type ComponentContext, Label, Modal, TextInput } from "seyfert";
 import { TextInputStyle } from "seyfert/lib/types";
-import { THREAD_REPORT_PREFIX } from "@/utils/threadNotices";
+import { CUSTOM_IDS, parseThreadReport } from "@/discord/customIds";
 
-/**
- * Abre el mismo modal que el menú "Reportar mensaje", apuntando al post
- * original del hilo. El envío lo procesa `reportModal.ts`.
- */
 export default class ThreadReportButton extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: ComponentContext<typeof this.componentType>) {
-		return ctx.customId.startsWith(`${THREAD_REPORT_PREFIX}:`);
+	override filter(ctx: ComponentContext<"Button">) {
+		return parseThreadReport(ctx.customId) !== null;
 	}
 
-	override async run(ctx: ComponentContext<typeof this.componentType>) {
-		const [, channelId, messageId] = ctx.customId.split(":");
-		if (!channelId || !messageId) return;
-
+	override async run(ctx: ComponentContext<"Button">) {
+		const parsed = parseThreadReport(ctx.customId);
+		if (!parsed) return;
 		const modal = new Modal()
-			.setCustomId(`report:msg:${channelId}:${messageId}`)
+			.setCustomId(CUSTOM_IDS.reportMessage(parsed.channelId, parsed.messageId))
 			.setTitle("Reportar publicación")
 			.setComponents([
 				new Label()
@@ -37,7 +26,6 @@ export default class ThreadReportButton extends ComponentCommand {
 							.setRequired(true),
 					),
 			]);
-
-		await ctx.interaction.modal(modal);
+		await ctx.modal(modal);
 	}
 }

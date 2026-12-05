@@ -1,59 +1,49 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
-import { moderationService } from "@/services/moderationService";
-import { Embeds } from "@/utils/embeds";
-import {
-	buildCasePaginationRow,
-	fetchDisplayUser,
-	getCasesChunk,
-	getTotalCasePages,
-} from "@/utils/moderation";
+import { getRuntime } from "@/core/container";
+import { casePaginationRow } from "@/discord/components";
+import { parseCaseButton } from "@/discord/customIds";
+import { casesEmbed } from "@/discord/embeds";
+import { displayUser } from "@/discord/users";
+import { clampPage, getCasesChunk, getTotalCasePages } from "@/utils/moderation";
 
 export default class CasePagination extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: ComponentContext<typeof this.componentType>) {
-		return (
-			ctx.customId.startsWith("case-prev_") ||
-			ctx.customId.startsWith("case-next_")
-		);
+	override filter(ctx: ComponentContext<"Button">) {
+		return parseCaseButton(ctx.customId) !== null;
 	}
 
-	override async run(ctx: ComponentContext<typeof this.componentType>) {
-		const [action, userId, activePage] = ctx.customId.split("_");
-		if (!action || !userId || !activePage) return;
-
-		const isNext = action.includes("next");
-		const currentPage = Number.parseInt(activePage, 10);
-		const newPage = isNext ? currentPage + 1 : currentPage - 1;
+	override async run(ctx: ComponentContext<"Button">) {
+		const parsed = parseCaseButton(ctx.customId);
 		const guildId = ctx.guildId;
-		if (!guildId) return;
+		if (!parsed || !guildId) return;
 
-		const allCases = await moderationService.getUserCases(userId, guildId);
-		const totalPages = getTotalCasePages(allCases.length);
-		const casesChunk = getCasesChunk(allCases, newPage);
-
-		const targetUser = await fetchDisplayUser(ctx.client, userId);
-
-		const row = buildCasePaginationRow(userId, newPage, totalPages);
+		const cases = await getRuntime().services.moderation.getUserCases(parsed.userId, guildId);
+		const totalPages = getTotalCasePages(cases.length);
+		const page = clampPage(
+			parsed.action === "next" ? parsed.page + 1 : parsed.page - 1,
+			totalPages,
+		);
+		const target = await displayUser(ctx.client, parsed.userId);
 
 		await ctx.update({
 			embeds: [
-				Embeds.casesEmbed({
-					targetTag: targetUser.tag,
-					targetId: userId,
-					totalCases: allCases.length,
-					page: newPage,
+				casesEmbed({
+					targetTag: target.tag,
+					targetId: parsed.userId,
+					totalCases: cases.length,
+					page,
 					totalPages,
-					cases: casesChunk.map((c) => ({
-						id: c.id,
-						type: c.type,
-						reason: c.reason,
-						moderatorId: c.moderatorId,
-						createdAt: c.createdAt,
+					cases: getCasesChunk(cases, page).map((item) => ({
+						id: item.id,
+						type: item.type,
+						reason: item.reason,
+						moderatorId: item.moderatorId,
+						createdAt: item.createdAt,
 					})),
 				}),
 			],
-			components: [row],
+			components: [casePaginationRow(parsed.userId, page, totalPages)],
 		});
 	}
 }

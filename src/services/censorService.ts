@@ -1,11 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from "fs";
-import type { Message, UsingClient } from "seyfert";
+import { readFile } from "node:fs/promises";
+import type { Logger } from "@/core/logger";
+import type { CommunityRepository } from "@/repositories/communityRepository";
 
-const CENSOR_WORDS_PATH = process.env.CENSOR_WORDS_PATH ?? "./censorWords.json";
-
-const WEBHOOK_NAME = "Pingou";
-
-const LEET_CHARS: Record<string, string> = {
+const LEET: Record<string, string> = {
 	"0": "o",
 	"1": "i",
 	"3": "e",
@@ -22,171 +19,126 @@ const LEET_CHARS: Record<string, string> = {
 
 const SEPARATORS = new Set([".", "-", "_", "*"]);
 
-interface ChannelWebhook {
-	id: string;
-	token: string;
-}
-
 function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function buildNormalized(text: string): {
-	normalized: string;
-	indexMap: number[];
-} {
+function normalizeWithMap(text: string): { normalized: string; indexMap: number[] } {
 	let normalized = "";
 	const indexMap: number[] = [];
-	for (let i = 0; i < text.length; i++) {
+	for (let index = 0; index < text.length; index += 1) {
 		const stripped = text
-			.charAt(i)
+			.charAt(index)
 			.toLowerCase()
 			.normalize("NFD")
-			.replace(/[̀-ͯ]/g, "");
-		const mapped = LEET_CHARS[stripped] ?? stripped;
+			.replace(/[\u0300-\u036f]/g, "");
+		const mapped = LEET[stripped] ?? stripped;
 		if (SEPARATORS.has(mapped)) continue;
 		for (const char of mapped) {
 			if (
 				normalized.length >= 2 &&
 				normalized[normalized.length - 1] === char &&
 				normalized[normalized.length - 2] === char
-			)
+			) {
 				continue;
+			}
 			normalized += char;
-			indexMap.push(i);
+			indexMap.push(index);
 		}
 	}
 	return { normalized, indexMap };
 }
 
 export class CensorService {
-	private webhookCache = new Map<string, ChannelWebhook>();
-	private _pattern: RegExp | null = null;
-	private _words: string[] = [];
+	private words: string[] = [];
+	private pattern: RegExp | null = null;
 
-	constructor() {
-		this.loadWords();
+	constructor(
+		private readonly repo: CommunityRepository,
+		private readonly logger: Logger,
+		private readonly legacyPath = "./censorWords.json",
+	) {}
+
+	/** Loads words from the DB; imports the legacy JSON once if the table is empty. */
+	async init(): Promise<void> {
+		let words = await this.repo.listCensorWords();
+		if (words.length === 0) {
+			const imported = await this.readLegacyFile();
+			if (imported.length > 0) {
+				await this.repo.importCensorWords(imported);
+				words = await this.repo.listCensorWords();
+			}
+		}
+		this.setWords(words);
 	}
 
-	private loadWords(): void {
-		if (!existsSync(CENSOR_WORDS_PATH)) {
-			this._words = [];
-			this._pattern = null;
-			return;
-		}
+	private async readLegacyFile(): Promise<string[]> {
 		try {
-			const data = readFileSync(CENSOR_WORDS_PATH, "utf-8");
-			this._words = JSON.parse(data) as string[];
-			this._pattern = null;
-		} catch (err) {
-			console.error("Failed to load censor words:", err);
-			this._words = [];
-			this._pattern = null;
+			const raw = await readFile(this.legacyPath, "utf8");
+			const parsed: unknown = JSON.parse(raw);
+			return Array.isArray(parsed)
+				? parsed.filter(
+						(item): item is string => typeof item === "string" && item.trim().length > 0,
+					)
+				: [];
+		} catch {
+			return [];
 		}
 	}
 
-	private saveWords(): void {
-		writeFileSync(
-			CENSOR_WORDS_PATH,
-			JSON.stringify(this._words, null, 2),
-			"utf-8",
-		);
+	private setWords(words: readonly string[]): void {
+		this.words = [...new Set(words.map((word) => word.trim().toLowerCase()).filter(Boolean))];
+		this.pattern = null;
 	}
 
-	get words(): readonly string[] {
-		return this._words;
+	get list(): readonly string[] {
+		return this.words;
 	}
 
-	private get pattern(): RegExp | null {
-		if (!this._words.length) return null;
-		if (!this._pattern) {
-			const alternatives = this._words.map(escapeRegExp).join("|");
-			this._pattern = new RegExp(`\\b(?:${alternatives})[a-záéíóúüñ]*`, "g");
+	private get compiled(): RegExp | null {
+		if (this.words.length === 0) return null;
+		if (!this.pattern) {
+			const alternatives = [...this.words]
+				.sort((a, b) => b.length - a.length)
+				.map(escapeRegExp)
+				.join("|");
+			this.pattern = new RegExp(`\\b(?:${alternatives})[a-záéíóúüñ]*`, "g");
 		}
-		return this._pattern;
+		return this.pattern;
 	}
 
 	censor(content: string): string | null {
-		const pattern = this.pattern;
+		const pattern = this.compiled;
 		if (!pattern || !content) return null;
-
-		const { normalized, indexMap } = buildNormalized(content);
+		const { normalized, indexMap } = normalizeWithMap(content);
 		const matches = [...normalized.matchAll(pattern)];
-		if (!matches.length) return null;
+		if (matches.length === 0) return null;
 
 		let censored = content;
 		for (const match of matches.reverse()) {
-			const start = indexMap[match.index];
-			const last = indexMap[match.index + match[0].length - 1];
+			const start = indexMap[match.index ?? -1];
+			const last = indexMap[(match.index ?? 0) + match[0].length - 1];
 			if (start === undefined || last === undefined) continue;
-			const wordLen = last + 1 - start;
-			if (wordLen <= 2) {
-				censored =
-					censored.slice(0, start) +
-					"\\*".repeat(wordLen) +
-					censored.slice(last + 1);
-			} else {
-				censored =
-					censored.slice(0, start) +
-					censored.charAt(start) +
-					"\\*".repeat(wordLen - 2) +
-					censored.charAt(last) +
-					censored.slice(last + 1);
-			}
+			const length = last + 1 - start;
+			const replacement =
+				length <= 2
+					? "\\*".repeat(length)
+					: `${censored.charAt(start)}${"\\*".repeat(length - 2)}${censored.charAt(last)}`;
+			censored = censored.slice(0, start) + replacement + censored.slice(last + 1);
 		}
 		return censored;
 	}
 
 	async addWord(word: string): Promise<boolean> {
-		const lower = word.toLowerCase();
-		if (this._words.some((w) => w.toLowerCase() === lower)) return false;
-		this._words.push(word);
-		this._pattern = null;
-		this.saveWords();
-		return true;
-	}
-
-	async repostAsUser(message: Message, content: string): Promise<void> {
-		const client = message.client;
-		const channel = await client.channels.fetch(message.channelId);
-		const isThread = channel.isThread();
-
-		const webhookChannelId = isThread ? channel.parentId : message.channelId;
-		if (!webhookChannelId)
-			throw new Error(`Thread ${message.channelId} has no parent channel`);
-
-		const webhook = await this.getChannelWebhook(client, webhookChannelId);
-		await client.webhooks.writeMessage(webhook.id, webhook.token, {
-			body: {
-				content,
-				username: message.member?.displayName ?? message.author.username,
-				avatar_url: message.member?.avatarURL() ?? message.author.avatarURL(),
-				allowed_mentions: { parse: [] },
-			},
-			query: isThread ? { thread_id: message.channelId } : undefined,
-		});
-	}
-
-	private async getChannelWebhook(
-		client: UsingClient,
-		channelId: string,
-	): Promise<ChannelWebhook> {
-		const cached = this.webhookCache.get(channelId);
-		if (cached) return cached;
-
-		const existing = (await client.webhooks.listFromChannel(channelId)).find(
-			(hook) => hook.name === WEBHOOK_NAME && hook.token,
-		);
-		const webhook =
-			existing ??
-			(await client.webhooks.create(channelId, { name: WEBHOOK_NAME }));
-		if (!webhook.token)
-			throw new Error(`Webhook for channel ${channelId} has no token`);
-
-		const entry = { id: webhook.id, token: webhook.token };
-		this.webhookCache.set(channelId, entry);
-		return entry;
+		const clean = word.trim();
+		if (!clean) return false;
+		const exists = this.words.some((item) => item.toLowerCase() === clean.toLowerCase());
+		if (exists) return false;
+		const added = await this.repo.addCensorWord(clean);
+		if (added) this.setWords([...this.words, clean]);
+		else this.logger.debug({ word: clean }, "censor word already existed in DB");
+		return added;
 	}
 }
 
-export const censorService = new CensorService();
+export { normalizeWithMap };

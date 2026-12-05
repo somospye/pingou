@@ -9,23 +9,15 @@ import {
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { moderationService } from "@/services/moderationService";
+import { getRuntime } from "@/core/container";
+import { errorEmbed, successEmbed } from "@/discord/embeds";
 import { formatDuration, parseDurationToSeconds } from "@/utils/duration";
-import { Embeds } from "@/utils/embeds";
-import {
-	buildDisplayUser,
-	fetchTargetMember,
-	notifyWithFallback,
-	replyModerationError,
-	validateModerationLimit,
-	validateModerationTarget,
-} from "../../utils/moderation";
+import { enforceLimit, notifyWithFallback, validateTarget } from "./flow";
+
+const MAX_TIMEOUT_SECONDS = 28 * 24 * 60 * 60;
 
 const options = {
-	usuario: createUserOption({
-		description: "El usuario a silenciar",
-		required: true,
-	}),
+	usuario: createUserOption({ description: "El usuario a silenciar", required: true }),
 	tipo: createStringOption({
 		description: "Tipo de mute",
 		required: true,
@@ -34,26 +26,15 @@ const options = {
 			{ name: "Voz", value: "voice" },
 		] as const,
 	}),
-	duracion: createStringOption({
-		description: "Duración (ej: 1s, 1m, 1h, 1d, 1mo, 1y)",
-		required: true,
-	}),
-	razon: createStringOption({
-		description: "Razón del mute",
-		required: true,
-		min_length: 3,
-	}),
+	duracion: createStringOption({ description: "Duración (ej: 1s, 1m, 1h, 1d)", required: true }),
+	razon: createStringOption({ description: "Razón del mute", required: true, min_length: 3 }),
 };
 
 @Declare({
 	name: "mute",
 	description: "Silencia a un usuario (chat o voz)",
 	props: {
-		requiredRoles: [
-			CONFIG.ROLES.ADMIN,
-			CONFIG.ROLES.MODERATOR,
-			CONFIG.ROLES.HELPER,
-		],
+		requiredRoles: [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER],
 	},
 })
 @Options(options)
@@ -63,24 +44,18 @@ export default class MuteCommand extends Command {
 		const { usuario, tipo, duracion, razon } = ctx.options;
 		const guildId = ctx.guildId;
 		if (!guildId) return;
-
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Error",
-						"No podés realizar esta acción sobre un bot.",
-					),
-				],
+				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		const durationSeconds = parseDurationToSeconds(duracion);
-		if (durationSeconds === null) {
-			return ctx.editOrReply({
+		const seconds = parseDurationToSeconds(duracion);
+		if (seconds === null || seconds <= 0) {
+			return ctx.write({
 				embeds: [
-					Embeds.errorEmbed(
+					errorEmbed(
 						"Formato Inválido",
 						"La duración debe ser un número seguido de una unidad (s, m, h, d, w, mo, y). Ej: 1h, 30m, 1d.",
 					),
@@ -88,95 +63,67 @@ export default class MuteCommand extends Command {
 				flags: MessageFlags.Ephemeral,
 			});
 		}
+		if (tipo === "chat" && seconds > MAX_TIMEOUT_SECONDS) {
+			return ctx.write({
+				embeds: [errorEmbed("Duración Inválida", "El máximo para un mute de chat es de 28 días.")],
+				flags: MessageFlags.Ephemeral,
+			});
+		}
 
 		await ctx.deferReply(true);
-
-		if (!(await validateModerationLimit(ctx, "mute"))) return;
-
-		const targetMember = await fetchTargetMember(ctx, guildId, usuario.id);
-		if (
-			!(await validateModerationTarget(ctx, {
-				targetUserId: usuario.id,
-				targetMember,
-				requireMember: true,
-				selfActionMessage: "No puedes silenciarte a ti mismo.",
-			}))
-		) {
+		if (!(await enforceLimit(ctx, "mute"))) return;
+		if (!(await validateTarget(ctx, usuario.id, true, "No puedes silenciarte a ti mismo.")).ok)
 			return;
-		}
 
+		const runtime = getRuntime();
 		try {
 			if (tipo === "chat") {
-				await ctx.client.members.timeout(
-					guildId,
-					usuario.id,
-					durationSeconds,
-					razon,
-				);
+				await ctx.client.members.timeout(guildId, usuario.id, seconds * 1000, razon);
 			} else {
-				await ctx.client.members.edit(
-					guildId,
-					usuario.id,
-					{ mute: true },
-					razon,
-				);
-				setTimeout(async () => {
-					await ctx.client.members
-						.edit(guildId, usuario.id, { mute: false }, "Mute expirado")
-						.catch(() => {});
-				}, durationSeconds * 1000);
+				await ctx.client.members.edit(guildId, usuario.id, { mute: true }, razon);
+				await runtime.services.moderation.scheduleVoiceMuteExpiry(usuario.id, guildId, seconds);
 			}
 		} catch {
-			await replyModerationError(ctx, "Faltan permisos.");
-			return;
+			return ctx.editOrReply({
+				embeds: [errorEmbed("Error", "Faltan permisos.")],
+				flags: MessageFlags.Ephemeral,
+			});
 		}
 
-		const muteTypeLabel = tipo === "chat" ? "Chat" : "Voz";
-
-		const action = await moderationService.logAction({
+		const typeLabel = tipo === "chat" ? "Chat" : "Voz";
+		const action = await runtime.services.moderation.logAction({
 			type: "mute",
 			targetUserId: usuario.id,
 			moderatorId: ctx.author.id,
 			guildId,
 			reason: razon,
-			duration: durationSeconds,
-			extra: `Tipo: ${muteTypeLabel}`,
+			duration: seconds,
+			extra: `Tipo: ${typeLabel}`,
 		});
-
-		if (!action) return;
-
-		const typeLabel = tipo === "chat" ? "Chat" : "Voz";
-		const durStr = formatDuration(durationSeconds);
-		const content = `Has sido silenciado (${typeLabel}) por ${durStr}.\nRazon: ${razon}`;
-
-		await notifyWithFallback(ctx.client, {
-			userId: usuario.id,
-			dmPayload: { content },
-			fallbackPayload: {
-				content: `<@${usuario.id}> Has sido silenciado (${typeLabel}) por ${durStr}. (MDs cerrados)`,
-			},
-			fallbackChannelId: CONFIG.CHANNELS.CHAT_GENERAL,
-		});
-
-		const displayTarget = buildDisplayUser(usuario);
-		await moderationService.sendAuditLog(ctx.client, {
+		const durationLabel = formatDuration(seconds);
+		await notifyWithFallback(
+			usuario.id,
+			{ content: `Has sido silenciado (${typeLabel}) por ${durationLabel}.\nRazón: ${razon}` },
+			`Has sido silenciado (${typeLabel}) por ${durationLabel}. (MDs cerrados)`,
+		);
+		await runtime.services.moderation.sendAuditLog({
 			caseId: action.id,
 			type: "mute",
-			targetUserId: displayTarget.id,
-			targetTag: displayTarget.tag,
+			targetUserId: usuario.id,
+			targetTag: usuario.username,
 			moderatorId: ctx.author.id,
 			moderatorTag: ctx.author.username,
 			reason: razon,
-			duration: durationSeconds,
-			extra: `Tipo: ${tipo === "chat" ? "Chat" : "Voz"}`,
-			targetAvatar: displayTarget.avatar,
+			duration: seconds,
+			extra: `Tipo: ${typeLabel}`,
+			targetAvatar: usuario.avatarURL(),
 		});
 
 		await ctx.editOrReply({
 			embeds: [
-				Embeds.successEmbed(
+				successEmbed(
 					"Usuario Silenciado",
-					`**${displayTarget.tag}** silenciado (${typeLabel}) por ${durStr}.\nCaso: #${action.id}`,
+					`**${usuario.username}** silenciado (${typeLabel}) por ${durationLabel}.\nCaso: #${action.id}`,
 				),
 			],
 			flags: MessageFlags.Ephemeral,

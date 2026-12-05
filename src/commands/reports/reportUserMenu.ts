@@ -9,20 +9,18 @@ import {
 	type UserCommandInteraction,
 } from "seyfert";
 import { ApplicationCommandType, TextInputStyle } from "seyfert/lib/types";
+import { CUSTOM_IDS } from "@/discord/customIds";
 
 @Declare({
 	name: "Reportar usuario",
 	type: ApplicationCommandType.User,
-	props: {
-		cooldown: 60,
-		cooldownKey: "report",
-	},
+	props: { cooldown: 60, cooldownKey: "report" },
 })
 @Middlewares(["cooldown"])
 export default class ReportUserMenu extends ContextMenuCommand {
 	override async run(ctx: MenuCommandContext<UserCommandInteraction>) {
 		const modal = new Modal()
-			.setCustomId(`report:user:${ctx.target.id}`)
+			.setCustomId(CUSTOM_IDS.reportUser(ctx.target.id))
 			.setTitle("Reportar usuario")
 			.setComponents([
 				new Label()
@@ -35,7 +33,6 @@ export default class ReportUserMenu extends ContextMenuCommand {
 							.setRequired(true),
 					),
 			]);
-
 		await ctx.modal(modal);
 	}
 }

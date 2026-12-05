@@ -1,120 +1,117 @@
-import { ActionRow, Button, ModalCommand, type ModalContext } from "seyfert";
-import { ButtonStyle, MessageFlags } from "seyfert/lib/types";
+import { ModalCommand, type ModalContext } from "seyfert";
+import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { jobService } from "@/services/jobService";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { jobReviewRow } from "@/discord/components";
+import { CUSTOM_IDS } from "@/discord/customIds";
+import { jobOfferEmbed, jobVerificationEmbed } from "@/discord/embeds";
+
+const PRIORITY_ROLES = [
+	CONFIG.ROLES.RRHH,
+	CONFIG.ROLES.RECRUITER,
+	CONFIG.ROLES.PRIORITY_RECRUITER,
+	CONFIG.ROLES.ADMIN,
+	CONFIG.ROLES.MODERATOR,
+];
+
+function requiredInput(ctx: ModalContext, id: string): string {
+	const value = ctx.getInputValue(id, true);
+	return (Array.isArray(value) ? value.join(", ") : value).slice(0, 1024);
+}
+
+function optionalInput(ctx: ModalContext, id: string): string {
+	const value = ctx.getInputValue(id, false);
+	return (Array.isArray(value) ? value.join(", ") : (value ?? "")).slice(0, 1024);
+}
 
 export default class JobModal extends ModalCommand {
 	override filter(ctx: ModalContext) {
-		return ctx.customId === "job-modal";
+		return ctx.customId === CUSTOM_IDS.jobModal;
 	}
 
 	override async run(ctx: ModalContext) {
-		const title = ctx.interaction.getInputValue("title", true) as string;
-		const description = ctx.interaction.getInputValue(
-			"description",
-			true,
-		) as string;
-		const requirements = ctx.interaction.getInputValue(
-			"requirements",
-			true,
-		) as string;
-		const salary = ctx.interaction.getInputValue("salary", false) as
-			| string
-			| undefined;
-		const contact = ctx.interaction.getInputValue("contact", true) as string;
+		const title = requiredInput(ctx, "title").trim();
+		const description = requiredInput(ctx, "description").trim();
+		const requirements = requiredInput(ctx, "requirements").trim();
+		const salary = optionalInput(ctx, "salary").trim();
+		const contact = requiredInput(ctx, "contact").trim();
+		if (!title || !description || !requirements || !contact) {
+			return ctx.write({
+				content: "❌ Faltan campos obligatorios.",
+				flags: MessageFlags.Ephemeral,
+			});
+		}
 
-		const userRoles = ctx.member?.roles.keys ?? [];
-		const isPriority =
-			userRoles.includes(CONFIG.ROLES.RRHH) ||
-			userRoles.includes(CONFIG.ROLES.RECRUITER) ||
-			userRoles.includes(CONFIG.ROLES.PRIORITY_RECRUITER) ||
-			userRoles.includes(CONFIG.ROLES.ADMIN) ||
-			userRoles.includes(CONFIG.ROLES.MODERATOR);
+		const runtime = getRuntime();
+		const roles = ctx.member?.roles.keys ?? [];
+		const isPriority = PRIORITY_ROLES.some((role) => roles.includes(role));
 
 		if (isPriority) {
-			await this.publishJob(ctx, {
-				title,
-				description,
-				requirements,
-				salary,
-				contact,
-				userId: ctx.author.id,
+			await runtime.discord.sendMessage(CONFIG.CHANNELS.JOBS_OFFERS, {
+				content: `Nueva oferta de empleo de <@${ctx.author.id}>:`,
+				embeds: [
+					jobOfferEmbed({
+						title,
+						description,
+						requirements,
+						salary,
+						contact,
+						authorName: `Publicado por: ${ctx.author.username}`,
+						authorIcon: ctx.author.avatarURL(),
+					}),
+				],
+				allowed_mentions: { users: [ctx.author.id] },
 			});
-
 			return ctx.write({
 				content: "✅ Tu oferta de empleo ha sido publicada directamente.",
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		const verificationEmbed = Embeds.jobVerificationEmbed({
-			title,
-			description,
-			requirements,
-			salary,
-			contact,
-			authorName: ctx.author.username,
-			authorIcon: ctx.author.avatarURL(),
-			authorId: ctx.author.id,
+		const verification = await runtime.discord.sendMessage(CONFIG.CHANNELS.JOBS_VERIFICATION, {
+			embeds: [
+				jobVerificationEmbed({
+					title,
+					description,
+					requirements,
+					salary,
+					contact,
+					authorName: ctx.author.username,
+					authorIcon: ctx.author.avatarURL(),
+					authorId: ctx.author.id,
+				}),
+			],
+			components: [jobReviewRow(ctx.author.id)],
 		});
 
-		const buttons = new ActionRow<Button>().setComponents([
-			new Button()
-				.setCustomId(`job-approve-${ctx.author.id}`)
-				.setLabel("Aprobar")
-				.setStyle(ButtonStyle.Success),
-			new Button()
-				.setCustomId(`job-reject-${ctx.author.id}`)
-				.setLabel("Rechazar")
-				.setStyle(ButtonStyle.Danger),
-		]);
-
-		const verificationMsg = await ctx.client.messages.write(
-			CONFIG.CHANNELS.JOBS_VERIFICATION,
-			{
-				embeds: [verificationEmbed],
-				components: [buttons],
-			},
-		);
-
-		await jobService.createPendingJob({
-			id: verificationMsg.id,
-			userId: ctx.author.id,
-			title,
-			description,
-			requirements,
-			salary: salary || undefined,
-			contact,
-		});
+		try {
+			await runtime.services.jobs.createPending({
+				id: verification.id,
+				userId: ctx.author.id,
+				title,
+				description,
+				requirements,
+				salary: salary || null,
+				contact,
+			});
+		} catch {
+			await runtime.discord
+				.editMessage(CONFIG.CHANNELS.JOBS_VERIFICATION, verification.id, {
+					content: "❌ No se pudo guardar la oferta. Intentá de nuevo.",
+					embeds: [],
+					components: [],
+				})
+				.catch(() => {});
+			return ctx.write({
+				content: "❌ No se pudo guardar la oferta. Intentá de nuevo.",
+				flags: MessageFlags.Ephemeral,
+			});
+		}
 
 		return ctx.write({
 			content:
-				"📩 Tu oferta ha sido enviada al staff para su revisión. Te notificaremos cuando sea aprobada.",
+				"📩 Tu oferta fue enviada al staff para revisión. Te avisaremos cuando sea aprobada.",
 			flags: MessageFlags.Ephemeral,
-		});
-	}
-
-	private async publishJob(
-		ctx: ModalContext,
-		data: {
-			title: string;
-			description: string;
-			requirements: string;
-			salary?: string | null;
-			contact: string;
-			userId: string;
-		},
-	) {
-		const jobEmbed = Embeds.jobOfferEmbed({
-			...data,
-			authorName: `Publicado por: ${ctx.author?.username || data.userId}`,
-			authorIcon: ctx.author?.avatarURL(),
-		});
-
-		await ctx.client.messages.write(CONFIG.CHANNELS.JOBS_OFFERS, {
-			content: `Nueva oferta de empleo de <@${data.userId}>:`,
-			embeds: [jobEmbed],
 		});
 	}
 }

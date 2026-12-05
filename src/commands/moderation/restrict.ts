@@ -9,17 +9,10 @@ import {
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { moderationService } from "@/services/moderationService";
+import { getRuntime } from "@/core/container";
+import { errorEmbed, successEmbed } from "@/discord/embeds";
 import { formatDuration, parseDurationToSeconds } from "@/utils/duration";
-import { Embeds } from "@/utils/embeds";
-import {
-	buildDisplayUser,
-	fetchTargetMember,
-	notifyWithFallback,
-	replyModerationError,
-	validateModerationLimit,
-	validateModerationTarget,
-} from "@/utils/moderation";
+import { enforceLimit, notifyWithFallback, validateTarget } from "./flow";
 
 const options = {
 	usuario: createUserOption({
@@ -36,7 +29,7 @@ const options = {
 		] as const,
 	}),
 	duracion: createStringOption({
-		description: "Duración (ej: 1s, 1m, 1h, 0 para permanente)",
+		description: "Duración (ej: 1h, 0 para permanente)",
 		required: true,
 	}),
 	razon: createStringOption({
@@ -50,11 +43,7 @@ const options = {
 	name: "restrict",
 	description: "Aplica un rol de restricción específico",
 	props: {
-		requiredRoles: [
-			CONFIG.ROLES.ADMIN,
-			CONFIG.ROLES.MODERATOR,
-			CONFIG.ROLES.HELPER,
-		],
+		requiredRoles: [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER],
 	},
 })
 @Options(options)
@@ -64,123 +53,92 @@ export default class RestrictCommand extends Command {
 		const { usuario, tipo, duracion, razon } = ctx.options;
 		const guildId = ctx.guildId;
 		if (!guildId) return;
-
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Error",
-						"No podés realizar esta acción sobre un bot.",
-					),
-				],
+				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		let durationSeconds: number | undefined;
-		if (duracion !== "0") {
-			const parsed = parseDurationToSeconds(duracion);
-			if (parsed === null) {
-				return ctx.editOrReply({
+		let seconds: number | null = null;
+		if (duracion.trim() !== "0") {
+			seconds = parseDurationToSeconds(duracion);
+			if (seconds === null || seconds <= 0) {
+				return ctx.write({
 					embeds: [
-						Embeds.errorEmbed(
-							"Formato Inválido",
-							"La duración debe ser un número seguido de una unidad (s, m, h, d, w, mo, y) o 0 para permanente.",
-						),
+						errorEmbed("Formato Inválido", "Usá una duración como 1h, 30m o 0 para permanente."),
 					],
 					flags: MessageFlags.Ephemeral,
 				});
 			}
-			durationSeconds = parsed;
 		}
 
 		await ctx.deferReply(true);
-
-		if (!(await validateModerationLimit(ctx, "restrict"))) return;
-
-		const targetMember = await fetchTargetMember(ctx, guildId, usuario.id);
-		if (
-			!(await validateModerationTarget(ctx, {
-				targetUserId: usuario.id,
-				targetMember,
-				requireMember: true,
-				selfActionMessage: "No puedes restringirte a ti mismo.",
-			}))
-		) {
+		if (!(await enforceLimit(ctx, "restrict"))) return;
+		if (!(await validateTarget(ctx, usuario.id, true, "No puedes restringirte a ti mismo.")).ok)
 			return;
-		}
 
 		const roleId = CONFIG.RESTRICTIONS[tipo];
 		if (!roleId) {
-			await replyModerationError(ctx, "Rol no configurado.");
-			return;
+			return ctx.editOrReply({
+				embeds: [errorEmbed("Error", "Rol no configurado.")],
+				flags: MessageFlags.Ephemeral,
+			});
 		}
 
+		const runtime = getRuntime();
 		try {
 			await ctx.client.members.addRole(guildId, usuario.id, roleId);
 		} catch {
-			await replyModerationError(ctx, "Faltan permisos.");
-			return;
+			return ctx.editOrReply({
+				embeds: [errorEmbed("Error", "Faltan permisos.")],
+				flags: MessageFlags.Ephemeral,
+			});
+		}
+		if (seconds && seconds > 0) {
+			await runtime.services.moderation.scheduleRestrictExpiry(
+				usuario.id,
+				guildId,
+				roleId,
+				seconds,
+			);
 		}
 
-		if (durationSeconds && durationSeconds > 0) {
-			setTimeout(async () => {
-				await ctx.client.members
-					.removeRole(guildId, usuario.id, roleId)
-					.catch(() => {});
-			}, durationSeconds * 1000);
-		}
-
-		const action = await moderationService.logAction({
+		const action = await runtime.services.moderation.logAction({
 			type: "restrict",
 			targetUserId: usuario.id,
 			moderatorId: ctx.author.id,
 			guildId,
 			reason: razon,
-			duration: durationSeconds,
+			duration: seconds ?? undefined,
 			extra: `Restricción: ${tipo}`,
 		});
 
-		if (!action) return;
-
-		const displayTarget = buildDisplayUser(usuario);
-		const durationLabel =
-			durationSeconds && durationSeconds > 0
-				? formatDuration(durationSeconds)
-				: "Permanente";
-		const dmDurationLabel =
-			durationSeconds && durationSeconds > 0
-				? ` por ${durationLabel}`
-				: " permanente";
-
-		await notifyWithFallback(ctx.client, {
-			userId: usuario.id,
-			dmPayload: {
-				content: `Se te ha aplicado una restricción de ${tipo}${dmDurationLabel}.\nRazon: ${razon}`,
+		const durationLabel = seconds ? formatDuration(seconds) : "Permanente";
+		await notifyWithFallback(
+			usuario.id,
+			{
+				content: `Se te aplicó una restricción de ${tipo}${seconds ? ` por ${durationLabel}` : " permanente"}.\nRazón: ${razon}`,
 			},
-			fallbackPayload: {
-				content: `<@${usuario.id}> Restricción de ${tipo}${dmDurationLabel}. (MDs cerrados)`,
-			},
-			fallbackChannelId: CONFIG.CHANNELS.CHAT_GENERAL,
-		});
-
-		await moderationService.sendAuditLog(ctx.client, {
+			`Restricción de ${tipo}${seconds ? ` por ${durationLabel}` : " permanente"}. (MDs cerrados)`,
+		);
+		await runtime.services.moderation.sendAuditLog({
 			caseId: action.id,
 			type: "restrict",
-			targetUserId: displayTarget.id,
-			targetTag: displayTarget.tag,
+			targetUserId: usuario.id,
+			targetTag: usuario.username,
 			moderatorId: ctx.author.id,
 			moderatorTag: ctx.author.username,
 			reason: razon,
 			extra: `Tipo: ${tipo} (${durationLabel})`,
-			targetAvatar: displayTarget.avatar,
+			targetAvatar: usuario.avatarURL(),
 		});
 
 		await ctx.editOrReply({
 			embeds: [
-				Embeds.successEmbed(
+				successEmbed(
 					"Restricción Aplicada",
-					`**${displayTarget.tag}** con restricción de **${tipo}** por ${durationLabel}.\nCaso: #${action.id}`,
+					`**${usuario.username}** con restricción de **${tipo}** por ${durationLabel}.\nCaso: #${action.id}`,
 				),
 			],
 			flags: MessageFlags.Ephemeral,

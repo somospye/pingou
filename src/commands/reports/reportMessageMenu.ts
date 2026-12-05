@@ -9,20 +9,18 @@ import {
 	TextInput,
 } from "seyfert";
 import { ApplicationCommandType, TextInputStyle } from "seyfert/lib/types";
+import { CUSTOM_IDS } from "@/discord/customIds";
 
 @Declare({
 	name: "Reportar mensaje",
 	type: ApplicationCommandType.Message,
-	props: {
-		cooldown: 60,
-		cooldownKey: "report",
-	},
+	props: { cooldown: 60, cooldownKey: "report" },
 })
 @Middlewares(["cooldown"])
 export default class ReportMessageMenu extends ContextMenuCommand {
 	override async run(ctx: MenuCommandContext<MessageCommandInteraction>) {
 		const modal = new Modal()
-			.setCustomId(`report:msg:${ctx.target.channelId}:${ctx.target.id}`)
+			.setCustomId(CUSTOM_IDS.reportMessage(ctx.target.channelId, ctx.target.id))
 			.setTitle("Reportar mensaje")
 			.setComponents([
 				new Label()
@@ -35,7 +33,6 @@ export default class ReportMessageMenu extends ContextMenuCommand {
 							.setRequired(true),
 					),
 			]);
-
 		await ctx.modal(modal);
 	}
 }

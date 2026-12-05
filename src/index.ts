@@ -1,68 +1,91 @@
-import { Client, type ParseClient, type ParseMiddlewares } from "seyfert";
-import { CONFIG } from "./config";
-import { middlewares } from "./middlewares";
-import { adGuardService } from "./services/adGuardService";
-import { aiHistoryService } from "./services/aiHistoryService";
-import { bumpService } from "./services/bumpService";
-import { cooldownService } from "./services/cooldown";
-import { moderationService } from "./services/moderationService";
-import { movePostService } from "./services/movePostService";
-import { schedulerService } from "./services/scheduler";
-import { voiceRestrictService } from "./services/voiceRestrictService";
+import { Client, type ParseClient } from "seyfert";
+import { assertConfig, CONFIG, getEnv } from "@/config";
+import { createRuntime, setRuntime } from "@/core/container";
+import { createLogger } from "@/core/logger";
+import { createDatabase } from "@/database/client";
+import { runMigrations } from "@/database/migrate";
+import { SeyfertDiscordApi } from "@/discord/api";
+import type { middlewares } from "@/middlewares";
 
-async function boostrap() {
+async function bootstrap(): Promise<void> {
+	const env = getEnv();
+	assertConfig();
+	const logger = createLogger(env);
+	const database = createDatabase(env.POSTGRES_URL);
+	await database.ping();
+
+	if (env.RUN_MIGRATIONS) {
+		const result = await runMigrations(async <T>(sql: string, params?: readonly unknown[]) => {
+			const response = await database.pool.query(sql, params ? [...params] : undefined);
+			return response.rows as T[];
+		}, logger);
+		logger.info(result, "migrations applied");
+	}
+
 	const client = new Client({
-		allowedMentions: {
-			parse: [],
-			roles: [CONFIG.ROLES.BUMP],
-		},
+		allowedMentions: { parse: [], roles: [CONFIG.ROLES.BUMP] },
 	});
-
-	client.setServices({
-		middlewares: middlewares,
+	const runtime = createRuntime({
+		env,
+		database,
+		discord: new SeyfertDiscordApi(client),
+		logger,
 	});
+	setRuntime(runtime);
 
+	await runtime.services.censor.init();
 	await client.start();
-	await client.uploadCommands({
-		cachePath: "./commands.json",
-	});
+	await client.uploadCommands({ cachePath: "./commands.json" });
+	runtime.services.scheduler.start();
 
-	setInterval(
+	const cleanup = async (): Promise<void> => {
+		await Promise.allSettled([
+			runtime.services.rateLimit.cleanup(logger),
+			runtime.services.moderation.cleanup(),
+			runtime.services.movePost.cleanupExpired(),
+			runtime.services.adGuard.cleanup(),
+			runtime.memory.cleanup(),
+		]);
+	};
+	await cleanup();
+	const cleanupTimer = setInterval(
 		() => {
-			cooldownService.cleanup().catch(console.error);
-			moderationService.cleanupExpiredLimits().catch(console.error);
-			movePostService.cleanupExpired().catch(console.error);
-			adGuardService.cleanup().catch(console.error);
-			aiHistoryService.cleanup().catch(console.error);
+			void cleanup();
 		},
-		1000 * 60 * 60,
+		60 * 60 * 1000,
 	);
 
-	await cooldownService.cleanup().catch(console.error);
-	await adGuardService.cleanup().catch(console.error);
-	await aiHistoryService.cleanup().catch(console.error);
-	await moderationService.cleanupExpiredLimits().catch(console.error);
-	await movePostService.cleanupExpired().catch(console.error);
-	await voiceRestrictService.recoverOnStartup(client).catch(console.error);
-	await bumpService.ensureBumpRole(client).catch(console.error);
-	await schedulerService.recoverOnStartup(client).catch(console.error);
+	let shuttingDown = false;
+	const shutdown = async (signal: string): Promise<void> => {
+		if (shuttingDown) return;
+		shuttingDown = true;
+		logger.info({ signal }, "shutting down");
+		clearInterval(cleanupTimer);
+		runtime.services.scheduler.stop();
+		await client.close().catch((error) => logger.error({ error }, "failed to close client"));
+		await database.close().catch((error) => logger.error({ error }, "failed to close database"));
+		process.exit(0);
+	};
+
+	process.on("SIGINT", () => void shutdown("SIGINT"));
+	process.on("SIGTERM", () => void shutdown("SIGTERM"));
+	process.on("unhandledRejection", (error) => logger.error({ error }, "unhandled rejection"));
+	process.on("uncaughtException", (error) => logger.fatal({ error }, "uncaught exception"));
 }
 
-await boostrap().catch((error) => {
-	console.error(error);
+await bootstrap().catch((error) => {
+	process.stderr.write(`${error instanceof Error ? error.stack : String(error)}
+`);
 	process.exit(1);
 });
 
-type Roles = (typeof CONFIG.ROLES)[keyof typeof CONFIG.ROLES];
-
 declare module "seyfert" {
-	interface UsingClient extends ParseClient<Client<true>> {}
-
-	interface RegisteredMiddlewares
-		extends ParseMiddlewares<typeof middlewares> {}
-
+	interface SeyfertRegistry {
+		middlewares: typeof middlewares;
+		client: ParseClient<Client<true>>;
+	}
 	interface ExtraProps {
-		requiredRoles?: Roles[];
+		requiredRoles?: string[];
 		cooldown?: number;
 		cooldownKey?: string;
 	}

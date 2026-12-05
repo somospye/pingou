@@ -1,34 +1,31 @@
 import { eq } from "drizzle-orm";
-import { db } from "@/database";
-import { pendingJobs } from "@/database/schemas/jobs";
+import type { AppDatabase } from "@/database/client";
+import { pendingJobs } from "@/database/schema/community";
 
-interface Data {
+export interface PendingJobRow {
 	id: string;
 	userId: string;
 	title: string;
 	description: string;
 	requirements: string;
-	salary?: string;
+	salary: string | null;
 	contact: string;
+	createdAt: Date;
 }
 
 export class JobRepository {
-	async createPending(data: Data) {
-		return await db.insert(pendingJobs).values(data);
+	constructor(private readonly db: AppDatabase) {}
+
+	async createPending(data: Omit<PendingJobRow, "createdAt">): Promise<void> {
+		await this.db.insert(pendingJobs).values(data).onConflictDoNothing();
 	}
 
-	async findPendingById(id: string) {
-		const results = await db
-			.select()
-			.from(pendingJobs)
-			.where(eq(pendingJobs.id, id))
-			.limit(1);
-		return results[0];
+	async findPending(id: string): Promise<PendingJobRow | null> {
+		const [row] = await this.db.select().from(pendingJobs).where(eq(pendingJobs.id, id)).limit(1);
+		return row ?? null;
 	}
 
-	async deletePending(id: string) {
-		return await db.delete(pendingJobs).where(eq(pendingJobs.id, id));
+	async deletePending(id: string): Promise<void> {
+		await this.db.delete(pendingJobs).where(eq(pendingJobs.id, id));
 	}
 }
-
-export const jobRepository = new JobRepository();

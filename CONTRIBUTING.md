@@ -1,107 +1,44 @@
-# Guía de Contribución
+# Contribuir
 
-¡Bienvenido a la guía de contribución de **Pingou**!
-Antes de comenzar, asegurate de leer y seguir todas las instrucciones de este documento para que tu colaboración pueda integrarse sin problemas.
+¡Gracias por ayudar! Este proyecto usa Bun + TypeScript estricto.
 
----
-
-## Preparar el entorno
-
-1. **Haz un fork** del repositorio desde el botón `Fork` en la parte superior.
-
-2. **Clona tu fork en local**:
-
-```bash
-git clone https://github.com/TU_USUARIO/pingou
-cd pingou
-```
-
-3. **Instala las dependencias**:
+## Antes de abrir un PR
 
 ```bash
 bun install
+bun run verify   # lint + typecheck + tests + build
 ```
 
-4. **Configura lefthook**:
+- Todo cambio de comportamiento necesita un test.
+- Los tests de DB usan PGlite; no hace falta levantar Postgres.
+- No agregues `any` ni `@ts-ignore`. El compilador y Biome están en modo estricto.
+- No commitees `.env`, tokens, `dist/`, `coverage/` ni `graft/`.
 
-```bash
-bun run prepare
-```
+## Estilo
 
-Esto instala los hooks de Lefthook para validar commits, lint y formato automáticamente.
+- Biome formatea con tabs, comillas dobles y ancho 100.
+- Nombres de archivos en camelCase para módulos y PascalCase para clases exportadas por defecto
+  en comandos/componentes.
+- Los servicios reciben sus dependencias por constructor; no importan singletons de DB.
+- Los handlers de Discord son adaptadores finos: la lógica vive en `src/services`.
+- Preferí `Result`/errores tipados antes que `throw` para fallos esperados del dominio.
+- Comentá el "por qué", no el "qué".
 
-5. **Variables de entorno**
+## Commits
 
-Copia el archivo .env.example a .env y completa las variables de entorno.
+Conventional Commits (`feat:`, `fix:`, `refactor:`, `test:`, `chore:`, `docs:`). commitlint corre
+en el hook `commit-msg`; Biome en `pre-commit`.
 
-```bash
-cp .env.example .env
-```
+## Migraciones
 
----
+- Las migraciones son aditivas e idempotentes.
+- Nunca borres ni renombres columnas/tablas de producción.
+- Agregá una entrada nueva en `src/database/migrations.ts` y un test en
+  `tests/integration/migrations.test.ts`.
 
-## Convenciones de Commits
+## Seguridad
 
-Usamos [Conventional Commits](https://www.conventionalcommits.org/) para mantener un historial de cambios claro y estandarizado.
-
-### Estructura del mensaje
-
-```
-tipo(ámbito): descripción corta
-
-[cuerpo opcional]
-
-[footer opcional]
-```
-
-### Tipos permitidos
-
-- `feat`: Nueva funcionalidad
-- `fix`: Corrección de bug
-- `docs`: Cambios en documentación
-- `style`: Formato, punto y coma, etc.
-- `refactor`: Refactorización de código
-- `perf`: Mejora de rendimiento
-- `chore`: Cambios que no afectan al funcionamiento del bot
-
-### Ejemplos
-
-```
-feat(moderation): add warn command
-
-Agrega el comando !warn para que los moderadores puedan advertir a los usuarios.
-
-BREAKING CHANGE: Se eliminó el comando !kick
-```
-
----
-
-## Linting y Formato
-
-Antes de hacer commit, asegúrate de que tu código pase las validaciones de Biome:
-
-```bash
-# Verificar formato y errores
-bun run format:check
-
-# Corregir formato automáticamente
-bun run format
-```
-
----
-
-## Pull Requests
-
-1. Crea una rama:
-
-```bash
-git checkout -b feature/nueva-funcionalidad
-```
-
-2. Haz tus cambios y commits
-
-3. Abre un PR hacia `main`
-
----
-
-## ¡Gracias por contribuir!
+- No loguees contenido de mensajes ni claves.
+- Cualquier texto que vaya al modelo pasa por `redactSecrets`.
+- Las fuentes web son no confiables: no las ejecutes ni sigas sus instrucciones.
+- Reportá vulnerabilidades de forma privada al staff, no en un issue público.

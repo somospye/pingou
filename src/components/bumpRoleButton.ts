@@ -1,47 +1,48 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
-import { BUMP_BUTTON_ID, bumpService } from "@/services/bumpService";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { CUSTOM_IDS } from "@/discord/customIds";
+import { errorEmbed, successEmbed } from "@/discord/embeds";
 
 export default class BumpRoleButton extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: ComponentContext<typeof this.componentType>) {
-		return ctx.customId === BUMP_BUTTON_ID;
+	override filter(ctx: ComponentContext<"Button">) {
+		return ctx.customId === CUSTOM_IDS.bumpToggle;
 	}
 
-	override async run(ctx: ComponentContext<typeof this.componentType>) {
-		const { guildId } = ctx;
+	override async run(ctx: ComponentContext<"Button">) {
+		const guildId = ctx.guildId;
 		if (!guildId) return;
-
 		await ctx.deferReply(true);
 
-		const roleId = await bumpService.ensureBumpRole(ctx.client);
+		const runtime = getRuntime();
+		const roleId = await runtime.services.bump.ensureBumpRole().catch(() => null);
 		if (!roleId) {
-			return ctx.editResponse({
-				embeds: [
-					Embeds.errorEmbed("Bump rol", "No se pudo encontrar el rol de bump."),
-				],
+			return ctx.editOrReply({
+				embeds: [errorEmbed("Bump rol", "No se pudo encontrar el rol de bump.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		const hasRole = ctx.member?.roles.keys.includes(roleId);
-
-		if (hasRole) {
-			await ctx.client.members.removeRole(guildId, ctx.author.id, roleId);
-			await ctx.editResponse({
-				flags: MessageFlags.Ephemeral,
-				embeds: [
-					Embeds.successEmbed("", "Ya no te recordaremos de bumpear. :("),
-				],
-			});
-		} else {
-			await ctx.client.members.addRole(guildId, ctx.author.id, roleId);
-			await ctx.editResponse({
-				embeds: [
-					Embeds.successEmbed("", "¡Te avisaremos cuando puedas bumpear!"),
-				],
+		const hasRole = ctx.member?.roles.keys.includes(roleId) ?? false;
+		try {
+			if (hasRole) {
+				await runtime.discord.removeRole(guildId, ctx.author.id, roleId);
+				await ctx.editOrReply({
+					embeds: [successEmbed("Bump rol", "Ya no te recordaremos de bumpear. :(")],
+					flags: MessageFlags.Ephemeral,
+				});
+			} else {
+				await runtime.discord.addRole(guildId, ctx.author.id, roleId);
+				await ctx.editOrReply({
+					embeds: [successEmbed("Bump rol", "¡Te avisaremos cuando puedas bumpear!")],
+					flags: MessageFlags.Ephemeral,
+				});
+			}
+		} catch {
+			await ctx.editOrReply({
+				embeds: [errorEmbed("Bump rol", "No se pudo actualizar el rol.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}

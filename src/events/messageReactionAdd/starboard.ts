@@ -8,120 +8,85 @@ import {
 	TextDisplay,
 	type UsingClient,
 } from "seyfert";
-import type {
-	MessageCreateBodyRequest,
-	ObjectToLower,
-} from "seyfert/lib/common";
+import type { ObjectToLower } from "seyfert/lib/common";
 import {
 	ButtonStyle,
 	type GatewayMessageReactionAddDispatchData,
 	MessageFlags,
 } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
+import { getRuntime } from "@/core/container";
 
 const STAR_THRESHOLD = 3;
 
-const messageStore = new Map<string, string>();
-
-// todo: make starboard allow multiple emojis ~elisiei
-// note: this current starboard system does not edit the message if
-// the star count decreases.
 export async function handleStarboard(
 	reaction: ObjectToLower<GatewayMessageReactionAddDispatchData>,
 	client: UsingClient,
 ): Promise<void> {
 	if (reaction.emoji.name !== CONFIG.EMOJIS.STAR) return;
-
-	if (!CONFIG.CHANNELS.STARBOARD) {
-		client.logger.warn("[starboard] STARBOARD_CHANNEL_ID is not set");
-		return;
-	}
-
+	if (!CONFIG.CHANNELS.STARBOARD) return;
 	if (reaction.channelId === CONFIG.CHANNELS.STARBOARD) return;
 
-	let msg: Awaited<ReturnType<typeof client.messages.fetch>>;
+	const runtime = getRuntime();
+	const message = await client.messages
+		.fetch(reaction.messageId, reaction.channelId, true)
+		.catch((error) => {
+			runtime.logger.error({ error }, "failed to fetch starboard message");
+			return null;
+		});
+	if (!message) return;
 
-	try {
-		msg = await client.messages.fetch(
-			reaction.messageId,
-			reaction.channelId,
-			true,
-		);
-	} catch (err) {
-		client.logger.error("[starboard] failed to fetch original message:", err);
-		return;
-	}
-
-	const starReaction = msg.reactions?.find(
-		(r) => (r.emoji.name ?? r.emoji.id) === CONFIG.EMOJIS.STAR,
+	const starReaction = message.reactions?.find(
+		(item) => (item.emoji.name ?? item.emoji.id) === CONFIG.EMOJIS.STAR,
 	);
 	const count = starReaction?.count ?? 0;
+	const existingId = await runtime.repos.community.getStarboard(reaction.messageId);
 
 	if (count < STAR_THRESHOLD) {
-		const existingId = messageStore.get(reaction.messageId);
-		if (existingId) {
-			try {
-				await client.messages.delete(existingId, CONFIG.CHANNELS.STARBOARD);
-			} catch (err) {
-				client.logger.warn(
-					"[starboard] could not delete demoted starboard entry:",
-					err,
-				);
-			} finally {
-				messageStore.delete(reaction.messageId);
-			}
-		}
+		if (!existingId) return;
+		await client.messages
+			.delete(existingId, CONFIG.CHANNELS.STARBOARD)
+			.catch((error) => runtime.logger.warn({ error }, "failed to delete demoted starboard entry"));
+		await runtime.repos.community.deleteStarboard(reaction.messageId).catch(() => {});
 		return;
 	}
 
-	const content = buildStarboardContent(count, msg);
-
-	const existingStarboardId = messageStore.get(reaction.messageId);
-	if (existingStarboardId) {
-		try {
-			await client.messages.edit(
-				existingStarboardId,
-				CONFIG.CHANNELS.STARBOARD,
-				content,
-			);
-		} catch (err) {
-			client.logger.error("[starboard] failed to edit starboard message:", err);
-		}
+	const content = buildStarboardContent(count, message);
+	if (existingId) {
+		await client.messages
+			.edit(existingId, CONFIG.CHANNELS.STARBOARD, content)
+			.catch((error) => runtime.logger.error({ error }, "failed to edit starboard entry"));
 		return;
 	}
 
-	try {
-		const posted = await client.messages.write(
-			CONFIG.CHANNELS.STARBOARD,
-			content,
-		);
-		messageStore.set(reaction.messageId, posted.id);
-	} catch (err) {
-		client.logger.error("[starboard] failed to post to starboard:", err);
+	const posted = await client.messages.write(CONFIG.CHANNELS.STARBOARD, content).catch((error) => {
+		runtime.logger.error({ error }, "failed to post starboard entry");
+		return null;
+	});
+	if (posted) {
+		await runtime.repos.community
+			.setStarboard(reaction.messageId, posted.id, reaction.channelId)
+			.catch(() => {});
 	}
 }
 
-function buildStarboardContent(
-	count: number,
-	originalMsg: Message,
-): MessageCreateBodyRequest {
+function buildStarboardContent(count: number, original: Message) {
 	const container = new Container()
 		.addComponents(
 			new TextDisplay().setContent(
-				`-# Mensaje de ${originalMsg.author.toString()} en <#${originalMsg.channelId}>`,
+				`-# Mensaje de ${original.author.toString()} en <#${original.channelId}>`,
 			),
 		)
-		.setColor("Blue");
+		.setColor(0x5865f2);
 
-	if (originalMsg.content.length > 0) {
-		container.addComponents(new TextDisplay().setContent(originalMsg.content));
+	if (original.content.length > 0) {
+		container.addComponents(new TextDisplay().setContent(original.content));
 	}
-
-	if (originalMsg.attachments.length > 0) {
+	if (original.attachments.length > 0) {
 		const gallery = new MediaGallery();
-		originalMsg.attachments.map((att) =>
-			gallery.addItems(new MediaGalleryItem().setMedia(att.proxyUrl)),
-		);
+		for (const attachment of original.attachments) {
+			gallery.addItems(new MediaGalleryItem().setMedia(attachment.proxyUrl));
+		}
 		container.addComponents(gallery);
 	}
 
@@ -132,10 +97,7 @@ function buildStarboardContent(
 			.setDisabled(true)
 			.setEmoji(CONFIG.EMOJIS.STAR)
 			.setLabel(count.toString()),
-		new Button()
-			.setStyle(ButtonStyle.Link)
-			.setURL(originalMsg.url)
-			.setLabel("Ir al mensaje"),
+		new Button().setStyle(ButtonStyle.Link).setURL(original.url).setLabel("Ir al mensaje"),
 	);
 
 	return {

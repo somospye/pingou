@@ -1,10 +1,18 @@
-FROM oven/bun:1
+FROM oven/bun:1.3.6
 
 WORKDIR /app
 
 COPY package.json bun.lock ./
-RUN bun install --ignore-scripts
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
-COPY . .
+COPY --chown=bun:bun tsconfig.json seyfert.config.mjs drizzle.config.ts ./
+COPY --chown=bun:bun src ./src
+
+RUN chown -R bun:bun /app
+
+ENV NODE_ENV=production
+ENV RUN_MIGRATIONS=true
+
+USER bun
 
 CMD ["bun", "src/index.ts"]

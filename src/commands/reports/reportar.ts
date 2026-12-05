@@ -7,13 +7,11 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { reportService } from "@/services/reportService";
+import { MessageFlags } from "seyfert/lib/types";
+import { getRuntime } from "@/core/container";
 
 const options = {
-	usuario: createUserOption({
-		description: "Usuario que quieres reportar",
-		required: true,
-	}),
+	usuario: createUserOption({ description: "Usuario que quieres reportar", required: true }),
 	motivo: createStringOption({
 		description: "Motivo del reporte",
 		required: true,
@@ -28,20 +26,15 @@ const options = {
 @Declare({
 	name: "reportar",
 	description: "Reporta a un usuario al staff",
-	props: {
-		cooldown: 60,
-		cooldownKey: "report",
-	},
+	props: { cooldown: 60, cooldownKey: "report" },
 })
 @Options(options)
 @Middlewares(["cooldown"])
 export default class ReportCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const { usuario, motivo, prueba } = ctx.options;
-
 		await ctx.deferReply(true);
-
-		await reportService.sendReport(ctx.client, {
+		await getRuntime().services.report.sendReport({
 			reporterId: ctx.author.id,
 			reporterTag: ctx.author.username,
 			reportedUserId: usuario.id,
@@ -49,9 +42,9 @@ export default class ReportCommand extends Command {
 			reason: motivo,
 			evidence: prueba,
 		});
-
 		await ctx.editOrReply({
 			content: "Tu reporte fue enviado al staff. Gracias.",
+			flags: MessageFlags.Ephemeral,
 		});
 	}
 }

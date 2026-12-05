@@ -9,21 +9,12 @@ import {
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { moderationService } from "@/services/moderationService";
-import { Embeds } from "@/utils/embeds";
-import {
-	buildDisplayUser,
-	fetchTargetMember,
-	replyModerationError,
-	validateModerationLimit,
-	validateModerationTarget,
-} from "@/utils/moderation";
+import { getRuntime } from "@/core/container";
+import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { enforceLimit, validateTarget } from "./flow";
 
 const options = {
-	usuario: createUserOption({
-		description: "El usuario a expulsar",
-		required: true,
-	}),
+	usuario: createUserOption({ description: "El usuario a expulsar", required: true }),
 	razon: createStringOption({
 		description: "Razón de la expulsión",
 		required: true,
@@ -35,11 +26,7 @@ const options = {
 	name: "kick",
 	description: "Expulsa a un usuario del servidor",
 	props: {
-		requiredRoles: [
-			CONFIG.ROLES.ADMIN,
-			CONFIG.ROLES.MODERATOR,
-			CONFIG.ROLES.HELPER,
-		],
+		requiredRoles: [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER],
 	},
 })
 @Options(options)
@@ -48,72 +35,52 @@ export default class KickCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const { usuario, razon } = ctx.options;
 		const guildId = ctx.guildId;
-
 		if (!guildId) return;
-
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Error",
-						"No podés realizar esta acción sobre un bot.",
-					),
-				],
+				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
 		await ctx.deferReply(true);
-
-		if (!(await validateModerationLimit(ctx, "kick"))) return;
-
-		const targetMember = await fetchTargetMember(ctx, guildId, usuario.id);
-		if (
-			!(await validateModerationTarget(ctx, {
-				targetUserId: usuario.id,
-				targetMember,
-				requireMember: true,
-				selfActionMessage: "No puedes expulsarte a ti mismo.",
-			}))
-		) {
+		if (!(await enforceLimit(ctx, "kick"))) return;
+		if (!(await validateTarget(ctx, usuario.id, true, "No puedes expulsarte a ti mismo.")).ok)
 			return;
-		}
 
 		try {
 			await ctx.client.members.kick(guildId, usuario.id, razon);
 		} catch {
-			await replyModerationError(
-				ctx,
-				"No se pudo expulsar al usuario. Verifica que el bot tenga permisos suficientes.",
-			);
-			return;
+			return ctx.editOrReply({
+				embeds: [
+					errorEmbed("Error", "No se pudo expulsar al usuario. Verifica los permisos del bot."),
+				],
+				flags: MessageFlags.Ephemeral,
+			});
 		}
 
-		const action = await moderationService.logAction({
+		const runtime = getRuntime();
+		const action = await runtime.services.moderation.logAction({
 			type: "kick",
 			targetUserId: usuario.id,
 			moderatorId: ctx.author.id,
 			guildId,
 			reason: razon,
 		});
-
-		if (!action) return;
-
-		const displayTarget = buildDisplayUser(usuario);
-		await moderationService.sendAuditLog(ctx.client, {
+		await runtime.services.moderation.sendAuditLog({
 			caseId: action.id,
 			type: "kick",
-			targetUserId: displayTarget.id,
-			targetTag: displayTarget.tag,
+			targetUserId: usuario.id,
+			targetTag: usuario.username,
 			moderatorId: ctx.author.id,
 			moderatorTag: ctx.author.username,
 			reason: razon,
-			targetAvatar: displayTarget.avatar,
+			targetAvatar: usuario.avatarURL(),
 		});
 
 		await ctx.editOrReply({
 			embeds: [
-				Embeds.successEmbed(
+				successEmbed(
 					"Usuario Expulsado",
 					`**${usuario.username}** expulsado.\n**Caso:** #${action.id}`,
 				),

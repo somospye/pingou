@@ -13,10 +13,7 @@ import { CONFIG } from "@/config";
 @Declare({
 	name: "empleo",
 	description: "Publica una nueva oferta de empleo",
-	props: {
-		cooldown: 604800,
-		cooldownKey: "job-publish",
-	},
+	props: { cooldown: 604800, cooldownKey: "job-publish" },
 })
 @Middlewares(["cooldown"])
 export default class JobCommand extends Command {
@@ -55,7 +52,7 @@ export default class JobCommand extends Command {
 					.setComponent(
 						new TextInput()
 							.setCustomId("requirements")
-							.setPlaceholder("Ej: 3+ años React, Inglés avanzado...")
+							.setPlaceholder("Ej: 3+ años React, inglés avanzado...")
 							.setStyle(TextInputStyle.Paragraph)
 							.setRequired(true),
 					),
@@ -64,7 +61,7 @@ export default class JobCommand extends Command {
 					.setComponent(
 						new TextInput()
 							.setCustomId("salary")
-							.setPlaceholder("Ej: $3000 - $5000 USD / pago mensual")
+							.setPlaceholder("Ej: $3000 - $5000 USD / mes")
 							.setStyle(TextInputStyle.Short)
 							.setRequired(true),
 					),
@@ -73,14 +70,12 @@ export default class JobCommand extends Command {
 					.setComponent(
 						new TextInput()
 							.setCustomId("contact")
-							.setPlaceholder("Email o link de postulación (o MD)")
+							.setPlaceholder("Email o link de postulación")
 							.setStyle(TextInputStyle.Short)
 							.setRequired(true),
 					),
 			]);
 
-		if (ctx.interaction) {
-			return await ctx.interaction.modal(modal);
-		}
+		return ctx.modal(modal);
 	}
 }

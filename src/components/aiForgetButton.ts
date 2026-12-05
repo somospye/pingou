@@ -1,54 +1,38 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
-import { aiHistoryService } from "@/services/aiHistoryService";
-import { buildStatus } from "@/utils/threadNotices";
+import { getRuntime } from "@/core/container";
+import { CUSTOM_IDS, parseAiForgetConfirm } from "@/discord/customIds";
+import { buildStatus } from "@/discord/notices";
 
-export const AI_FORGET_CONFIRM_PREFIX = "ai-forget-ok";
-export const AI_FORGET_CANCEL_ID = "ai-forget-no";
-
-type Ctx = ComponentContext<"Button">;
-
-/** Botones de la confirmación de /olvidar. */
 export default class AiForgetButton extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: Ctx) {
+	override filter(ctx: ComponentContext<"Button">) {
 		return (
-			ctx.customId.startsWith(`${AI_FORGET_CONFIRM_PREFIX}:`) ||
-			ctx.customId === AI_FORGET_CANCEL_ID
+			parseAiForgetConfirm(ctx.customId) !== null || ctx.customId === CUSTOM_IDS.aiForgetCancel
 		);
 	}
 
-	override async run(ctx: Ctx) {
-		if (ctx.customId === AI_FORGET_CANCEL_ID) {
-			return ctx.update(
-				buildStatus("Cancelado", "Tu historial sigue guardado."),
-			);
+	override async run(ctx: ComponentContext<"Button">) {
+		if (ctx.customId === CUSTOM_IDS.aiForgetCancel) {
+			return ctx.update(buildStatus("Cancelado", "Tu historial sigue guardado."));
 		}
 
-		// La confirmación es efímera, pero igual verificamos que sea del usuario
-		const userId = ctx.customId.split(":")[1];
-		if (ctx.author.id !== userId) {
-			return ctx.update(buildStatus("Esta confirmación no es tuya"));
-		}
+		const userId = parseAiForgetConfirm(ctx.customId);
+		if (!userId) return ctx.update(buildStatus("Confirmación inválida"));
+		if (ctx.author.id !== userId) return ctx.update(buildStatus("Esta confirmación no es tuya"));
 
-		const deleted = await aiHistoryService.forget(userId).catch((err) => {
-			console.error("Failed to delete AI history:", err);
-			return null;
-		});
-
+		const deleted = await getRuntime()
+			.memory.forget(userId)
+			.catch(() => null);
 		if (deleted === null) {
 			return ctx.update(
-				buildStatus(
-					"No se pudo borrar el historial",
-					"Prueba de nuevo en un rato.",
-				),
+				buildStatus("No se pudo borrar el historial", "Prueba de nuevo en un rato."),
 			);
 		}
-
 		return ctx.update(
 			buildStatus(
 				"Historial borrado",
-				deleted
+				deleted > 0
 					? "Pingou ya no recuerda tus conversaciones anteriores."
 					: "No tenías conversaciones guardadas.",
 			),

@@ -1,16 +1,14 @@
 import { createHash } from "node:crypto";
 import { CONFIG } from "@/config";
-import { adPostRepository } from "@/repositories/adPostRepository";
-
-const WINDOW_MS = CONFIG.AD_GUARD.WINDOW_DAYS * 24 * 60 * 60 * 1000;
+import type { Clock } from "@/core/clock";
+import type { AdPostRow, CommunityRepository } from "@/repositories/communityRepository";
 
 export class AdGuardService {
-	/**
-	 * Normaliza el contenido para compararlo entre publicaciones: minúsculas,
-	 * sin URLs, menciones, emojis custom ni puntuación, con espacios
-	 * colapsados. Así dos avisos "iguales" con links o formato distinto
-	 * producen el mismo texto comparable.
-	 */
+	constructor(
+		private readonly repo: CommunityRepository,
+		private readonly clock: Clock,
+	) {}
+
 	normalize(content: string): string {
 		return content
 			.toLowerCase()
@@ -22,56 +20,42 @@ export class AdGuardService {
 			.trim();
 	}
 
-	private hash(normalized: string): string {
+	hash(normalized: string): string {
 		return createHash("sha256").update(normalized).digest("hex");
 	}
 
-	private jaccardSimilarity(a: string, b: string): number {
-		const tokensA = new Set(a.split(" "));
-		const tokensB = new Set(b.split(" "));
-		if (!tokensA.size || !tokensB.size) return 0;
-
+	jaccardSimilarity(a: string, b: string): number {
+		const tokensA = new Set(a.split(" ").filter(Boolean));
+		const tokensB = new Set(b.split(" ").filter(Boolean));
+		if (tokensA.size === 0 || tokensB.size === 0) return 0;
 		let intersection = 0;
-		for (const token of tokensA) {
-			if (tokensB.has(token)) intersection++;
-		}
+		for (const token of tokensA) if (tokensB.has(token)) intersection += 1;
 		const union = tokensA.size + tokensB.size - intersection;
-		return intersection / union;
+		return union === 0 ? 0 : intersection / union;
 	}
 
-	/**
-	 * Busca publicaciones del usuario en el canal dentro de la ventana que
-	 * sean iguales (mismo hash) o muy similares (Jaccard sobre tokens >=
-	 * threshold). Devuelve el registro matcheado — su `createdAt` permite
-	 * avisarle al usuario cuándo puede volver a publicar — o null.
-	 */
-	async checkRepost(userId: string, channelId: string, content: string) {
+	async checkRepost(userId: string, channelId: string, content: string): Promise<AdPostRow | null> {
 		const normalized = this.normalize(content);
 		if (!normalized) return null;
-
-		const contentHash = this.hash(normalized);
-		const since = new Date(Date.now() - WINDOW_MS);
-		const recent = await adPostRepository.findRecentByUserAndChannel(
-			userId,
-			channelId,
-			since,
+		const since = new Date(
+			this.clock.now().getTime() - CONFIG.AD_GUARD.WINDOW_DAYS * 24 * 60 * 60 * 1000,
 		);
-
+		const recent = await this.repo.findRecentAdPosts(userId, channelId, since);
+		const hash = this.hash(normalized);
 		return (
 			recent.find(
 				(post) =>
-					post.contentHash === contentHash ||
+					post.contentHash === hash ||
 					this.jaccardSimilarity(normalized, post.normalizedContent) >=
 						CONFIG.AD_GUARD.SIMILARITY_THRESHOLD,
 			) ?? null
 		);
 	}
 
-	async recordPost(userId: string, channelId: string, content: string) {
+	async recordPost(userId: string, channelId: string, content: string): Promise<void> {
 		const normalized = this.normalize(content);
 		if (!normalized) return;
-
-		await adPostRepository.create({
+		await this.repo.createAdPost({
 			userId,
 			channelId,
 			contentHash: this.hash(normalized),
@@ -79,13 +63,13 @@ export class AdGuardService {
 		});
 	}
 
-	repostExpiresAt(postCreatedAt: Date): Date {
-		return new Date(postCreatedAt.getTime() + WINDOW_MS);
+	repostExpiresAt(createdAt: Date): Date {
+		return new Date(createdAt.getTime() + CONFIG.AD_GUARD.WINDOW_DAYS * 24 * 60 * 60 * 1000);
 	}
 
-	async cleanup() {
-		await adPostRepository.deleteOlderThan(new Date(Date.now() - WINDOW_MS));
+	async cleanup(): Promise<void> {
+		await this.repo.deleteOldAdPosts(
+			new Date(this.clock.now().getTime() - CONFIG.AD_GUARD.WINDOW_DAYS * 24 * 60 * 60 * 1000),
+		);
 	}
 }
-
-export const adGuardService = new AdGuardService();

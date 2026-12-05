@@ -1,91 +1,55 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
 import { CONFIG } from "@/config";
-import { Embeds } from "@/utils/embeds";
-import {
-	buildCloseConfirm,
-	buildStatus,
-	NOTICES,
-	THREAD_CLOSE_CANCEL_ID,
-	THREAD_CLOSE_CONFIRM_PREFIX,
-	THREAD_CLOSE_PREFIX,
-	type ThreadNoticeKind,
-} from "@/utils/threadNotices";
+import { getRuntime } from "@/core/container";
+import { CUSTOM_IDS, parseThreadClose } from "@/discord/customIds";
+import { threadClosedEmbed } from "@/discord/embeds";
+import { buildCloseConfirm, buildStatus, NOTICES } from "@/discord/notices";
 
 const CLOSED_PREFIX = "🔒 ";
 const STAFF_ROLES = [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR];
 
-type Ctx = ComponentContext<"Button">;
-
-/**
- * Cierre de hilos de ofertas y servicios en dos pasos, todo con
- * interacciones (no necesita intents privilegiados):
- * 1. "Cerrar" responde con una confirmación efímera. Si es del staff y no el
- *    autor, le recuerda que debe tener un motivo.
- * 2. "Cerrar" de la confirmación avisa en el hilo, le agrega 🔒 al nombre,
- *    lo bloquea, lo archiva y deja registro en el canal de moderación.
- * Solo pueden cerrar el autor del post (su id viaja en el customId) o el staff
- * (admin o moderador).
- */
 export default class ThreadCloseButton extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: Ctx) {
-		return (
-			ctx.customId.startsWith(`${THREAD_CLOSE_PREFIX}:`) ||
-			ctx.customId.startsWith(`${THREAD_CLOSE_CONFIRM_PREFIX}:`) ||
-			ctx.customId === THREAD_CLOSE_CANCEL_ID
-		);
+	override filter(ctx: ComponentContext<"Button">) {
+		return parseThreadClose(ctx.customId) !== null || ctx.customId === CUSTOM_IDS.threadCloseCancel;
 	}
 
-	override async run(ctx: Ctx) {
-		if (ctx.customId === THREAD_CLOSE_CANCEL_ID) {
+	override async run(ctx: ComponentContext<"Button">) {
+		if (ctx.customId === CUSTOM_IDS.threadCloseCancel) {
 			return ctx.update(buildStatus("Cancelado", "El hilo sigue abierto."));
 		}
+		const parsed = parseThreadClose(ctx.customId);
+		if (!parsed) return ctx.update(buildStatus("Acción inválida"));
 
-		const [prefix, kind, authorId] = ctx.customId.split(":") as [
-			string,
-			ThreadNoticeKind,
-			string,
-		];
-		const notice = NOTICES[kind] ?? NOTICES.job;
-		const isConfirm = prefix === THREAD_CLOSE_CONFIRM_PREFIX;
-		const isAuthor = ctx.author.id === authorId;
-		const memberRoles = ctx.member?.roles.keys ?? [];
-		const isStaff = STAFF_ROLES.some((id) => memberRoles.includes(id));
-
+		const notice = NOTICES[parsed.kind];
+		const isAuthor = ctx.author.id === parsed.authorId;
+		const roles = ctx.member?.roles.keys ?? [];
+		const isStaff = STAFF_ROLES.some((role) => roles.includes(role));
 		const fail = (title: string, detail?: string) =>
-			isConfirm
+			parsed.confirm
 				? ctx.update(buildStatus(title, detail))
 				: ctx.write(buildStatus(title, detail, { ephemeral: true }));
 
 		if (!isAuthor && !isStaff) {
-			return fail(
-				"No puedes cerrar este hilo",
-				"Solo quien publicó o el staff pueden hacerlo.",
-			);
+			return fail("No puedes cerrar este hilo", "Solo quien publicó o el staff pueden hacerlo.");
 		}
 
-		const thread = await ctx.client.channels
-			.fetch(ctx.channelId)
-			.catch(() => null);
-		if (!thread?.isThread()) return;
-
+		const thread = await ctx.client.channels.fetch(ctx.channelId).catch(() => null);
+		if (!thread || !thread.isThread()) {
+			return fail("Este canal no es un hilo");
+		}
 		if (thread.name.startsWith(CLOSED_PREFIX)) {
 			return fail("Este hilo ya está cerrado");
 		}
 
-		// Si el autor es del staff, cuenta como autor
 		const byStaff = !isAuthor;
-
-		if (!isConfirm) {
-			return ctx.write(buildCloseConfirm(kind, authorId, byStaff));
+		if (!parsed.confirm) {
+			return ctx.write(buildCloseConfirm(parsed.kind, parsed.authorId, byStaff));
 		}
 
 		await ctx.update(buildStatus("Hilo cerrado"));
-
-		const closedBy = byStaff
-			? `el staff (<@${ctx.author.id}>)`
-			: `<@${ctx.author.id}>`;
+		const closedBy = byStaff ? `el staff (<@${ctx.author.id}>)` : `<@${ctx.author.id}>`;
 		await ctx.client.messages
 			.write(thread.id, {
 				...buildStatus(
@@ -94,7 +58,7 @@ export default class ThreadCloseButton extends ComponentCommand {
 				),
 				allowed_mentions: { parse: [] },
 			})
-			.catch((err) => console.error("Failed to send close notice:", err));
+			.catch(() => {});
 
 		const threadName = thread.name;
 		await ctx.client.channels
@@ -105,25 +69,23 @@ export default class ThreadCloseButton extends ComponentCommand {
 					locked: true,
 					archived: true,
 				},
-				{
-					reason: `Cerrado por ${ctx.author.username} (${byStaff ? "staff" : "autor"})`,
-				},
+				{ reason: `Cerrado por ${ctx.author.username} (${byStaff ? "staff" : "autor"})` },
 			)
-			.catch((err) => console.error("Failed to close thread:", err));
+			.catch(() => {});
 
-		await ctx.client.messages
-			.write(CONFIG.CHANNELS.MOD_LOG, {
+		await getRuntime()
+			.discord.sendMessage(CONFIG.CHANNELS.MOD_LOG, {
 				embeds: [
-					Embeds.threadClosedEmbed({
+					threadClosedEmbed({
 						title: notice.closedTitle,
 						threadId: thread.id,
 						threadName,
-						authorId,
+						authorId: parsed.authorId,
 						closedById: ctx.author.id,
 						byStaff,
 					}),
 				],
 			})
-			.catch((err) => console.error("Failed to log thread close:", err));
+			.catch(() => {});
 	}
 }

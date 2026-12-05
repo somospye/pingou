@@ -2,10 +2,10 @@ pre-commit:
   commands:
     biome-check:
       glob: "*.{ts,js,json,jsx,tsx}"
-      run: bunx --no biome check --write --no-errors-on-unmatched {staged_files}
+      run: bunx biome check --write --no-errors-on-unmatched {staged_files}
       stage_fixed: true
 
 commit-msg:
   commands:
     commitlint:
-      run: bunx --no -- commitlint --edit {1}
+      run: bunx commitlint --edit {1}

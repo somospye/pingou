@@ -7,16 +7,10 @@ import {
 	Options,
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
-import { CONFIG } from "@/config";
-import { moderationService } from "@/services/moderationService";
-import type { Period } from "@/utils/date";
-import { Embeds } from "@/utils/embeds";
-
-const PERIOD_LABELS: Record<Period, string> = {
-	weekly: "Última semana",
-	monthly: "Último mes",
-	all: "Todo el tiempo",
-};
+import { CONFIG, PERIOD_LABELS } from "@/config";
+import { getRuntime } from "@/core/container";
+import type { Period } from "@/core/types";
+import { modStatsEmbed, modTopEmbed } from "@/discord/embeds";
 
 const options = {
 	periodo: createStringOption({
@@ -42,11 +36,7 @@ const options = {
 	name: "modstats",
 	description: "Estadísticas y top de moderación del servidor",
 	props: {
-		requiredRoles: [
-			CONFIG.ROLES.ADMIN,
-			CONFIG.ROLES.MODERATOR,
-			CONFIG.ROLES.HELPER,
-		],
+		requiredRoles: [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER],
 	},
 })
 @Options(options)
@@ -55,24 +45,24 @@ export default class ModStatsCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const { periodo, vista } = ctx.options;
 		const guildId = ctx.guildId;
-
 		if (!guildId) return;
 
 		await ctx.deferReply(true);
-
 		const period = periodo as Period;
-		const periodLabel = PERIOD_LABELS[period] || "Periodo desconocido";
+		const periodLabel = PERIOD_LABELS[period];
+		const { moderation } = getRuntime().services;
 
 		if (vista === "stats") {
-			const stats = await moderationService.getStats(guildId, period);
-			const guild = await ctx.client.guilds.fetch(guildId);
-
+			const stats = await moderation.getStats(guildId, period);
+			const guildName = await getRuntime()
+				.discord.fetchGuildName(guildId)
+				.catch(() => guildId);
 			await ctx.editOrReply({
 				embeds: [
-					Embeds.modStatsEmbed({
+					modStatsEmbed({
 						period: periodLabel,
-						stats: stats.map((s) => ({ type: s.type, total: s.total })),
-						guildName: guild.name,
+						stats: stats.map((item) => ({ type: item.type, total: Number(item.total) })),
+						guildName,
 					}),
 				],
 				flags: MessageFlags.Ephemeral,
@@ -80,15 +70,9 @@ export default class ModStatsCommand extends Command {
 			return;
 		}
 
-		const top = await moderationService.getTopModerators(guildId, period);
-
+		const top = await moderation.getTopModerators(guildId, period);
 		await ctx.editOrReply({
-			embeds: [
-				Embeds.modTopEmbed({
-					period: periodLabel,
-					moderators: top,
-				}),
-			],
+			embeds: [modTopEmbed({ period: periodLabel, moderators: top })],
 			flags: MessageFlags.Ephemeral,
 		});
 	}

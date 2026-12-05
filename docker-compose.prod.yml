@@ -1,13 +1,16 @@
-version: '3.8'
-
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: pingou-db
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-password}
       POSTGRES_DB: ${DB_NAME:-pingou}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-pingou}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -15,16 +18,22 @@ services:
   app:
     image: somospye/pingou:${TAG:-latest}
     container_name: pingou-app
+    init: true
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     environment:
+      - NODE_ENV=production
+      - RUN_MIGRATIONS=true
       - POSTGRES_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-password}@db:5432/${DB_NAME:-pingou}
       - BOT_TOKEN=${BOT_TOKEN}
       - PUBLIC_KEY=${PUBLIC_KEY}
+      - PORT=${PORT:-4444}
       - AI_API_KEY=${AI_API_KEY}
-      - CENSOR_WORDS_PATH=/app/censorWords.json
-    volumes:
-      - ./censorWords.json:/app/censorWords.json
+      - AI_BASE_URL=${AI_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - FEATURE_RESEARCH=${FEATURE_RESEARCH:-true}
+      - FEATURE_CENSOR=${FEATURE_CENSOR:-false}
     restart: unless-stopped
 
 volumes:

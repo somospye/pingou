@@ -1,6 +1,4 @@
 import {
-	ActionRow,
-	Button,
 	Command,
 	type CommandContext,
 	createChannelOption,
@@ -8,10 +6,11 @@ import {
 	Declare,
 	Options,
 } from "seyfert";
-import { ButtonStyle, ChannelType, MessageFlags } from "seyfert/lib/types";
+import { ChannelType, MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { movePostService } from "@/services/movePostService";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { moveVoteRow } from "@/discord/components";
+import { errorEmbed, postMoveVoteEmbed, successEmbed } from "@/discord/embeds";
 
 const options = {
 	foro: createChannelOption({
@@ -30,63 +29,43 @@ const trustedRoles = [
 	CONFIG.ROLES.ADMIN,
 	CONFIG.ROLES.MODERATOR,
 	CONFIG.ROLES.HELPER,
-	...CONFIG.REP_TIERS.filter(
-		(tier) => tier.minPoints >= CONFIG.POST_MOVE.TRUST_MIN_REP_POINTS,
-	).map((tier) => tier.roleId),
+	...CONFIG.REP_TIERS.filter((tier) => tier.minPoints >= CONFIG.POST_MOVE.TRUST_MIN_REP_POINTS).map(
+		(tier) => tier.roleId,
+	),
 ];
 
-@Declare({
-	name: "moverpost",
-	description: "Mueve este post a otro foro",
-})
+@Declare({ name: "moverpost", description: "Mueve este post a otro foro" })
 @Options(options)
 export default class MovePostCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const { foro, motivo } = ctx.options;
+		const runtime = getRuntime();
 
-		const thread = await ctx.client.channels.fetch(ctx.channelId);
-		if (!thread.isThread()) {
+		const thread = await ctx.client.channels.fetch(ctx.channelId).catch(() => null);
+		if (!thread || !thread.isThread()) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Error",
-						"Este comando solo puede usarse dentro de un post de foro.",
-					),
-				],
+				embeds: [errorEmbed("Error", "Este comando solo puede usarse dentro de un post de foro.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
-
-		const parent = await ctx.client.channels.fetch(thread.parentId);
-		if (!parent.isForum()) {
+		const parent = await ctx.client.channels.fetch(thread.parentId).catch(() => null);
+		if (!parent || !parent.isForum()) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Error",
-						"Este comando solo puede usarse dentro de un post de foro.",
-					),
-				],
+				embeds: [errorEmbed("Error", "Este comando solo puede usarse dentro de un post de foro.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
-
 		if (foro.id === parent.id) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Error",
-						"El post ya está en ese foro. Elige un foro distinto.",
-					),
-				],
+				embeds: [errorEmbed("Error", "El post ya está en ese foro. Elegí otro.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
 		if (thread.ownerId === ctx.author.id) {
 			await ctx.deferReply(true);
-
-			const moved = await movePostService
-				.executeMove(ctx.client, {
+			const moved = await runtime.services.movePost
+				.executeMove({
 					threadId: thread.id,
 					threadName: thread.name,
 					sourceForumId: parent.id,
@@ -94,31 +73,18 @@ export default class MovePostCommand extends Command {
 					reason: motivo,
 					movedById: ctx.author.id,
 				})
-				.catch((err) => {
-					console.error("Failed to move post (owner path):", err);
+				.catch((error) => {
+					runtime.logger.error({ error }, "failed to move post (owner)");
 					return null;
 				});
-
 			if (!moved) {
-				return ctx.editResponse({
-					embeds: [
-						Embeds.errorEmbed(
-							"Error",
-							"No se pudo mover el post. Inténtalo de nuevo más tarde.",
-						),
-					],
+				return ctx.editOrReply({
+					embeds: [errorEmbed("Error", "No se pudo mover el post. Intentá de nuevo más tarde.")],
 				});
 			}
-
-			// El hilo original ya no existe, la respuesta ephemeral puede fallar
 			return ctx
-				.editResponse({
-					embeds: [
-						Embeds.successEmbed(
-							"Post movido",
-							`Tu post ahora está en <#${moved.id}>.`,
-						),
-					],
+				.editOrReply({
+					embeds: [successEmbed("Post movido", `Tu post ahora está en <#${moved.id}>.`)],
 				})
 				.catch(() => {});
 		}
@@ -127,43 +93,33 @@ export default class MovePostCommand extends Command {
 		if (!trustedRoles.some((role) => role && memberRoles.includes(role))) {
 			return ctx.write({
 				embeds: [
-					Embeds.errorEmbed(
+					errorEmbed(
 						"Acceso denegado",
-						"Solo el autor del post, el staff o miembros con rango Veterano o superior pueden proponer mover un post.",
+						"Solo el autor, el staff o miembros con rango Veterano o superior pueden proponer mover un post.",
 					),
 				],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		const existing = await movePostService.getPending(thread.id);
+		const existing = await runtime.services.movePost.getPending(thread.id);
 		if (existing) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Votación en curso",
-						"Ya hay una votación activa para mover este post.",
-					),
-				],
+				embeds: [errorEmbed("Votación en curso", "Ya hay una votación activa para este post.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		await movePostService.createPending({
+		await runtime.services.movePost.createPending({
 			threadId: thread.id,
 			targetForumId: foro.id,
 			reason: motivo,
 			initiatorId: ctx.author.id,
 		});
 
-		const button = new Button()
-			.setCustomId("move-post-vote")
-			.setLabel(`Votar a favor (0/${CONFIG.POST_MOVE.REQUIRED_VOTES})`)
-			.setStyle(ButtonStyle.Primary);
-
 		return ctx.write({
 			embeds: [
-				Embeds.postMoveVoteEmbed({
+				postMoveVoteEmbed({
 					targetForumId: foro.id,
 					reason: motivo,
 					initiatorId: ctx.author.id,
@@ -171,7 +127,7 @@ export default class MovePostCommand extends Command {
 					requiredVotes: CONFIG.POST_MOVE.REQUIRED_VOTES,
 				}),
 			],
-			components: [new ActionRow<Button>().setComponents([button])],
+			components: [moveVoteRow(0, CONFIG.POST_MOVE.REQUIRED_VOTES)],
 		});
 	}
 }

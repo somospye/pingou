@@ -8,8 +8,8 @@ import {
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { inviteService } from "@/services/inviteService";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { errorEmbed, successEmbed } from "@/discord/embeds";
 
 const options = {
 	codigo: createStringOption({
@@ -22,9 +22,7 @@ const options = {
 @Declare({
 	name: "delinvite",
 	description: "Eliminar una invitación del servidor",
-	props: {
-		requiredRoles: [CONFIG.ROLES.ADMIN],
-	},
+	props: { requiredRoles: [CONFIG.ROLES.ADMIN] },
 })
 @Options(options)
 @Middlewares(["auth"])
@@ -33,42 +31,29 @@ export default class DelInviteCommand extends Command {
 		const code = ctx.options.codigo.trim();
 		const guildId = ctx.guildId;
 		if (!guildId) return;
-
 		await ctx.deferReply(true);
 
 		const guild = await ctx.client.guilds.fetch(guildId).catch(() => null);
 		if (guild?.vanityUrlCode === code) {
-			await ctx.editOrReply({
-				embeds: [
-					Embeds.errorEmbed(
-						"No permitido",
-						`La invite vanity \`${code}\` no puede ser eliminada.`,
-					),
-				],
+			return ctx.editOrReply({
+				embeds: [errorEmbed("No permitido", `La invite vanity \`${code}\` no puede eliminarse.`)],
 				flags: MessageFlags.Ephemeral,
 			});
-			return;
 		}
 
 		try {
 			await ctx.client.invites.delete(code);
-			inviteService.cacheRemove(code, guildId);
-
+			getRuntime().services.invites.cacheRemove(code, guildId);
 			await ctx.editOrReply({
-				embeds: [
-					Embeds.successEmbed(
-						"Invitación eliminada",
-						`La invitación \`${code}\` fue eliminada.`,
-					),
-				],
+				embeds: [successEmbed("Invitación eliminada", `La invitación \`${code}\` fue eliminada.`)],
 				flags: MessageFlags.Ephemeral,
 			});
 		} catch {
 			await ctx.editOrReply({
 				embeds: [
-					Embeds.errorEmbed(
+					errorEmbed(
 						"Error",
-						`No se pudo eliminar la invitación \`${code}\`. Verifica que exista y que el bot tenga permisos.`,
+						`No se pudo eliminar \`${code}\`. Verificá que exista y que el bot tenga permisos.`,
 					),
 				],
 				flags: MessageFlags.Ephemeral,

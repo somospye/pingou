@@ -1,119 +1,99 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
+import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { jobReputationRepository } from "@/repositories/jobReputationRepository";
-import { jobService } from "@/services/jobService";
-import { Embeds } from "@/utils/embeds";
-import { fetchDisplayUser } from "@/utils/moderation";
+import { getRuntime } from "@/core/container";
+import { parseJobButton } from "@/discord/customIds";
+import {
+	jobApprovedEmbed,
+	jobOfferEmbed,
+	jobRejectedEmbed,
+	noPermissionsEmbed,
+} from "@/discord/embeds";
+import { displayUser } from "@/discord/users";
+
+const STAFF_ROLES = [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER];
 
 export default class JobButtons extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: ComponentContext<typeof this.componentType>) {
-		return (
-			ctx.customId.startsWith("job-approve-") ||
-			ctx.customId.startsWith("job-reject-")
-		);
+	override filter(ctx: ComponentContext<"Button">) {
+		return parseJobButton(ctx.customId) !== null;
 	}
 
-	override async run(ctx: ComponentContext<typeof this.componentType>) {
-		if (ctx.customId.startsWith("job-approve-")) {
-			return this.handleApprove(ctx);
+	override async run(ctx: ComponentContext<"Button">) {
+		const parsed = parseJobButton(ctx.customId);
+		if (!parsed) return;
+		const roles = ctx.member?.roles.keys ?? [];
+		if (!STAFF_ROLES.some((role) => roles.includes(role))) {
+			return ctx.write({ embeds: [noPermissionsEmbed()], flags: MessageFlags.Ephemeral });
 		}
 
-		if (ctx.customId.startsWith("job-reject-")) {
-			return this.handleReject(ctx);
-		}
-	}
-
-	private getUserIdFromCustomId(customId: string) {
-		return customId.split("-")[2];
-	}
-
-	private async handleApprove(
-		ctx: ComponentContext<typeof this.componentType>,
-	) {
-		const userId = this.getUserIdFromCustomId(ctx.customId);
-		if (!userId) return;
-
-		const jobId = ctx.interaction.message.id;
-
-		await ctx.deferUpdate();
-
-		const jobData = await jobService.getPendingJob(jobId);
-		if (!jobData) {
-			return ctx.editResponse({
+		const runtime = getRuntime();
+		const jobId = ctx.message.id;
+		const pending = await runtime.services.jobs.getPending(jobId);
+		if (!pending || pending.userId !== parsed.userId) {
+			return ctx.editOrReply({
 				content: "❌ No se encontró la información de esta oferta.",
 				embeds: [],
 				components: [],
 			});
 		}
 
-		const user = await fetchDisplayUser(ctx.client, userId);
+		await ctx.deferUpdate();
+		const user = await displayUser(ctx.client, pending.userId);
+		const guildId = ctx.guildId ?? CONFIG.GUILD_ID;
 
-		const jobEmbed = Embeds.jobOfferEmbed({
-			...jobData,
-			authorName: `Publicada por ${user.tag}`,
-			authorIcon: user.avatar,
-		});
-
-		await ctx.client.messages.write(CONFIG.CHANNELS.JOBS_OFFERS, {
-			content: `Nueva oferta de empleo!`,
-			embeds: [jobEmbed],
-		});
-
-		const newPoints = await jobReputationRepository.addReputation(userId);
-		const promoted = await jobService.checkAndAssignPriorityRole(
-			ctx.client,
-			ctx.guildId || "",
-			userId,
-		);
-
-		await jobService.deletePendingJob(jobId);
-
-		const approvedEmbed = Embeds.jobApprovedEmbed(userId, newPoints, promoted);
-
-		await ctx.editResponse({
-			embeds: [approvedEmbed],
-			components: [],
-		});
-
-		try {
-			await ctx.client.users.write(userId, {
-				content: `🎉 Tu oferta de empleo **${jobData.title}** ha sido aprobada y publicada en <#${CONFIG.CHANNELS.JOBS_OFFERS}>.`,
+		if (parsed.action === "approve") {
+			await runtime.discord.sendMessage(CONFIG.CHANNELS.JOBS_OFFERS, {
+				content: "Nueva oferta de empleo!",
+				embeds: [
+					jobOfferEmbed({
+						title: pending.title,
+						description: pending.description,
+						requirements: pending.requirements,
+						salary: pending.salary,
+						contact: pending.contact,
+						authorName: `Publicada por ${user.tag}`,
+						authorIcon: user.avatar,
+					}),
+				],
 			});
-		} catch {
-			await ctx.client.messages.write(CONFIG.CHANNELS.CHAT_GENERAL, {
-				content: `<@${userId}> 🎉 Tu oferta de empleo **${jobData.title}** ha sido aprobada y publicada en <#${CONFIG.CHANNELS.JOBS_OFFERS}>. (Te envié esto por aquí porque tienes los MD bloqueados)`,
+			const points = await runtime.services.jobs.addJobReputation(pending.userId);
+			const promoted = await runtime.services.jobs.checkAndAssignPriorityRole(
+				guildId,
+				pending.userId,
+			);
+			await runtime.services.jobs.deletePending(jobId);
+			await ctx.editOrReply({
+				embeds: [jobApprovedEmbed(pending.userId, points, promoted)],
+				components: [],
 			});
+			await this.notify(
+				pending.userId,
+				`🎉 Tu oferta de empleo **${pending.title}** ha sido aprobada y publicada en <#${CONFIG.CHANNELS.JOBS_OFFERS}>.`,
+			);
+			return;
 		}
+
+		await runtime.services.jobs.deletePending(jobId);
+		await ctx.editOrReply({ embeds: [jobRejectedEmbed(pending.userId)], components: [] });
+		await this.notify(
+			pending.userId,
+			`⚠️ Tu oferta de empleo **${pending.title}** ha sido rechazada por el staff. Asegúrate de seguir las normas del canal.`,
+		);
 	}
 
-	private async handleReject(ctx: ComponentContext<typeof this.componentType>) {
-		const userId = this.getUserIdFromCustomId(ctx.customId);
-		if (!userId) return;
-
-		const jobId = ctx.interaction.message.id;
-
-		await ctx.deferUpdate();
-
-		const jobData = await jobService.getPendingJob(jobId);
-		await jobService.deletePendingJob(jobId);
-
-		const rejectedEmbed = Embeds.jobRejectedEmbed(userId);
-
-		await ctx.editResponse({
-			embeds: [rejectedEmbed],
-			components: [],
-		});
-
+	private async notify(userId: string, message: string): Promise<void> {
+		const { discord } = getRuntime();
 		try {
-			await ctx.client.users.write(userId, {
-				content: `⚠️ Tu oferta de empleo **${jobData?.title || "desconocida"}** ha sido rechazada por el staff. Asegúrate de seguir las normas del canal.`,
-			});
+			await discord.sendDM(userId, { content: message });
 		} catch {
-			await ctx.client.messages.write(CONFIG.CHANNELS.CHAT_GENERAL, {
-				content: `<@${userId}> ⚠️ Tu oferta de empleo **${jobData?.title || "desconocida"}** ha sido rechazada por el staff. (Te envié esto por aquí porque tienes los MD bloqueados)`,
-			});
+			await discord
+				.sendMessage(CONFIG.CHANNELS.CHAT_GENERAL, {
+					content: `<@${userId}> ${message} (Te envié esto por aquí porque tienes los MD bloqueados)`,
+					allowed_mentions: { parse: [] },
+				})
+				.catch(() => {});
 		}
 	}
 }

@@ -1,181 +1,136 @@
-import {
-	ActionRow,
-	Button,
-	ComponentCommand,
-	type ComponentContext,
-} from "seyfert";
+import { ActionRow, Button, ComponentCommand, type ComponentContext } from "seyfert";
 import { ButtonStyle, MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { pendingRepRepository } from "@/repositories/pendingRepRepository";
-import { reputationService } from "@/services/reputationService";
-import { Embeds, hasEmbed } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { CUSTOM_IDS } from "@/discord/customIds";
+import { noPermissionsEmbed } from "@/discord/embeds";
 
-type RawEmbed = {
+const STAFF_ROLES = [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER];
+
+interface RawEmbed {
 	fields?: Array<{ name: string; value: string; inline?: boolean }>;
 	[key: string]: unknown;
-};
+}
 
 export default class RepButtons extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: ComponentContext<typeof this.componentType>) {
-		return (
-			ctx.customId.startsWith("rep-approve-") ||
-			ctx.customId === "rep-reject-all"
-		);
+	override filter(ctx: ComponentContext<"Button">) {
+		return /^rep-approve-\d+$/.test(ctx.customId) || ctx.customId === CUSTOM_IDS.repRejectAll;
 	}
 
-	override async run(ctx: ComponentContext<typeof this.componentType>) {
-		const userRoles = ctx.member?.roles.keys ?? [];
-		const canReview = [
-			CONFIG.ROLES.ADMIN,
-			CONFIG.ROLES.MODERATOR,
-			CONFIG.ROLES.HELPER,
-		].some((role) => role && userRoles.includes(role));
-
-		if (!canReview) {
-			return ctx.write({
-				embeds: [Embeds.noPermissionsEmbed()],
-				flags: MessageFlags.Ephemeral,
-			});
+	override async run(ctx: ComponentContext<"Button">) {
+		const roles = ctx.member?.roles.keys ?? [];
+		if (!STAFF_ROLES.some((role) => roles.includes(role))) {
+			return ctx.write({ embeds: [noPermissionsEmbed()], flags: MessageFlags.Ephemeral });
 		}
-
-		if (ctx.customId.startsWith("rep-approve-")) {
-			return this.handleApprove(ctx);
-		}
-		if (ctx.customId === "rep-reject-all") {
-			return this.handleReject(ctx);
-		}
+		if (ctx.customId === CUSTOM_IDS.repRejectAll) return this.reject(ctx);
+		return this.approve(ctx);
 	}
 
-	private async handleApprove(
-		ctx: ComponentContext<typeof this.componentType>,
-	) {
-		const notifMsgId = ctx.interaction.message.id;
-		const index = ctx.customId.replace("rep-approve-", "");
-		const pendingId = `${notifMsgId}-${index}`;
+	private async reject(ctx: ComponentContext<"Button">) {
+		await ctx.deferUpdate();
+		const runtime = getRuntime();
+		await runtime.repos.reputation.deletePendingByMessageId(ctx.message.id).catch(() => {});
+		await ctx.message.delete().catch(() => {});
+	}
+
+	private async approve(ctx: ComponentContext<"Button">) {
+		const index = Number.parseInt(ctx.customId.replace("rep-approve-", ""), 10);
+		const notificationId = ctx.message.id;
+		const pendingId = `${notificationId}-${index}`;
 		const guildId = ctx.guildId;
-
 		if (!guildId) {
 			return ctx.write({
-				embeds: [Embeds.errorEmbed("Error", "No se pudo obtener el servidor.")],
+				content: "No se pudo obtener el servidor.",
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		await ctx.deferUpdate();
-
-		const pending = await pendingRepRepository.findById(pendingId);
+		const runtime = getRuntime();
+		const pending = await runtime.repos.reputation.findPendingById(pendingId);
 		if (!pending) {
-			return ctx.editResponse({
+			return ctx.editOrReply({
 				content: "Este punto de rep ya fue procesado.",
 				embeds: [],
 				components: [],
 			});
 		}
 
-		await pendingRepRepository.deleteById(pendingId);
+		await ctx.deferUpdate();
+		await runtime.repos.reputation.deletePendingById(pendingId);
 
-		const { points, addedRoles } = await reputationService.addRepAndCheckRoles(
-			ctx.client,
-			{
-				guildId,
-				receiverId: pending.receiverId,
-				giverId: ctx.author.id,
-			},
+		const { points, addedRoles } = await runtime.services.reputation.addRep(
+			guildId,
+			pending.receiverId,
+			pending.giverId,
+			1,
+			"ayuda",
 		);
 
-		let receiverName = pending.receiverId;
-		try {
-			const member = await ctx.client.members.fetch(
-				guildId,
-				pending.receiverId,
-			);
-			receiverName = member.username ?? pending.receiverId;
-		} catch {}
+		const receiverName = await ctx.client.members
+			.fetch(guildId, pending.receiverId)
+			.then((member) => member.username)
+			.catch(() => pending.receiverId);
 
-		if (addedRoles.length) {
+		if (addedRoles.length > 0) {
 			const roleNames = await Promise.all(
 				addedRoles.map((roleId) =>
 					ctx.client.roles
 						.fetch(guildId, roleId)
-						.then((r) => r?.name ?? roleId)
+						.then((role) => role?.name ?? roleId)
 						.catch(() => roleId),
 				),
 			);
-
-			await ctx.client.messages
-				.write(pending.originalChannelId, {
-					embeds: [
-						Embeds.repRoleUpEmbed({
-							userId: pending.receiverId,
-							roleNames,
-							points,
-						}),
-					],
-				})
-				.catch(console.error);
+			await runtime.services.reputation.announceRoleUp(
+				pending.originalChannelId,
+				pending.receiverId,
+				roleNames,
+				points,
+			);
 		}
 
-		await reputationService
-			.sendLogRep(ctx.client, {
-				giverId: ctx.author.id,
-				giverName: ctx.author.username,
-				newRoles: addedRoles,
-				points,
-				receiverId: pending.receiverId,
-				receiverName,
-			})
-			.catch(console.error);
-
-		const remaining = await pendingRepRepository.findByMessageId(notifMsgId);
-		const embeds = ctx.interaction.message.embeds;
-
-		const existingEmbed = (hasEmbed(embeds) ? embeds[0] : {}) as RawEmbed;
-		const fields = (existingEmbed.fields ?? []).map((f) => {
-			if (f.name !== "POSIBLES AYUDANTES") return f;
-			const lines = f.value.split("\n");
-			const btnIdx = Number(index);
-			if (lines[btnIdx] !== undefined) {
-				lines[btnIdx] =
-					`~~${lines[btnIdx]}~~ ✅ Rep dado por <@${ctx.author.id}>`;
-			}
-			return { ...f, value: lines.join("\n") };
+		await runtime.services.reputation.sendLogRep({
+			giverId: pending.giverId,
+			giverName: pending.giverId,
+			receiverId: pending.receiverId,
+			receiverName,
+			points,
+			newRoles: addedRoles,
 		});
-		const updatedEmbed = { ...existingEmbed, fields };
 
-		const remainingButtons = remaining
-			.sort((a, b) => a.id.localeCompare(b.id))
-			.map((r) => {
-				const idx = r.id.replace(`${notifMsgId}-`, "");
-				return new Button()
-					.setCustomId(`rep-approve-${idx}`)
-					.setLabel(`${Number(idx) + 1}`)
-					.setStyle(ButtonStyle.Primary);
-			});
+		const remaining = (await runtime.repos.reputation.findPendingByMessageId(notificationId)).sort(
+			(a, b) => a.id.localeCompare(b.id),
+		);
+		const existing = (ctx.message.embeds[0] ?? {}) as RawEmbed;
+		const fields = (existing.fields ?? []).map((field) => {
+			if (field.name !== "POSIBLES AYUDANTES") return field;
+			const lines = field.value.split("\n");
+			if (lines[index] !== undefined) {
+				lines[index] = `~~${lines[index]}~~ ✅ Rep dado por <@${ctx.author.id}>`;
+			}
+			return { ...field, value: lines.join("\n") };
+		});
+
+		const remainingButtons = remaining.map((pendingRep) => {
+			const remainingIndex = pendingRep.id.slice(notificationId.length + 1);
+			return new Button()
+				.setCustomId(CUSTOM_IDS.repApprove(Number(remainingIndex)))
+				.setLabel(`${Number(remainingIndex) + 1}`)
+				.setStyle(ButtonStyle.Primary);
+		});
 
 		const row = new ActionRow<Button>().setComponents([
 			...remainingButtons,
 			new Button()
-				.setCustomId("rep-reject-all")
+				.setCustomId(CUSTOM_IDS.repRejectAll)
 				.setLabel("Eliminar")
 				.setStyle(ButtonStyle.Secondary),
 		]);
 
-		await ctx.editResponse({
-			embeds: [updatedEmbed],
+		await ctx.editOrReply({
+			embeds: [{ ...existing, fields }],
 			components: [row],
 		});
-	}
-
-	private async handleReject(ctx: ComponentContext<typeof this.componentType>) {
-		const notifMsgId = ctx.interaction.message.id;
-
-		await ctx.deferUpdate();
-
-		await pendingRepRepository
-			.deleteByMessageId(notifMsgId)
-			.catch(console.error);
-		await ctx.interaction.message.delete().catch(console.error);
 	}
 }

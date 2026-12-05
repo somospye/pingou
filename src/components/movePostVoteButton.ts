@@ -1,44 +1,40 @@
-import {
-	ActionRow,
-	Button,
-	ComponentCommand,
-	type ComponentContext,
-} from "seyfert";
-import { ButtonStyle, MessageFlags } from "seyfert/lib/types";
+import { ComponentCommand, type ComponentContext } from "seyfert";
+import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { type ExecuteMoveI, movePostService } from "@/services/movePostService";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { moveVoteRow } from "@/discord/components";
+import { CUSTOM_IDS } from "@/discord/customIds";
+import { errorEmbed, postMoveVoteEmbed } from "@/discord/embeds";
 
 export default class MovePostVoteButton extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: ComponentContext<typeof this.componentType>) {
-		return ctx.customId === "move-post-vote";
+	override filter(ctx: ComponentContext<"Button">) {
+		return ctx.customId === CUSTOM_IDS.moveVote;
 	}
 
-	override async run(ctx: ComponentContext<typeof this.componentType>) {
+	override async run(ctx: ComponentContext<"Button">) {
+		const runtime = getRuntime();
 		const threadId = ctx.channelId;
-		const pending = await movePostService.getPending(threadId);
-
+		const pending = await runtime.services.movePost.getPending(threadId);
 		if (!pending) {
-			await ctx.interaction.message.edit({ components: [] }).catch(() => {});
+			await ctx.message.edit({ components: [] }).catch(() => {});
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Votación expirada",
-						"Esta votación ya no está activa.",
-					),
-				],
+				embeds: [errorEmbed("Votación expirada", "Esta votación ya no está activa.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
 		const thread = await ctx.client.channels.fetch(threadId).catch(() => null);
-		if (!thread?.isThread()) {
-			return movePostService.deletePending(threadId);
+		if (!thread || !thread.isThread()) {
+			await runtime.services.movePost.deletePending(threadId);
+			return ctx.write({
+				embeds: [errorEmbed("Error", "Este canal no es un post de foro.")],
+				flags: MessageFlags.Ephemeral,
+			});
 		}
 
-		const moveData: ExecuteMoveI = {
+		const moveData = {
 			threadId,
 			threadName: thread.name,
 			sourceForumId: thread.parentId,
@@ -47,15 +43,13 @@ export default class MovePostVoteButton extends ComponentCommand {
 			movedById: pending.initiatorId,
 		};
 
-		// El autor del post aprueba el traslado con un solo voto
 		if (ctx.author.id === thread.ownerId) {
 			return this.executeMove(ctx, moveData);
 		}
-
 		if (ctx.author.id === pending.initiatorId) {
 			return ctx.write({
 				embeds: [
-					Embeds.errorEmbed(
+					errorEmbed(
 						"Voto no permitido",
 						"Iniciaste esta votación, no puedes votar a tu propia propuesta.",
 					),
@@ -63,25 +57,17 @@ export default class MovePostVoteButton extends ComponentCommand {
 				flags: MessageFlags.Ephemeral,
 			});
 		}
-
 		if (pending.voterIds.includes(ctx.author.id)) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed("Voto duplicado", "Ya votaste en esta propuesta."),
-				],
+				embeds: [errorEmbed("Voto duplicado", "Ya votaste en esta propuesta.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		const updated = await movePostService.addVote(threadId, ctx.author.id);
+		const updated = await runtime.services.movePost.addVote(threadId, ctx.author.id);
 		if (!updated) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Voto no registrado",
-						"No se pudo registrar tu voto. Es posible que la votación ya no esté activa.",
-					),
-				],
+				embeds: [errorEmbed("Voto no registrado", "La votación ya no está activa.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
@@ -91,17 +77,9 @@ export default class MovePostVoteButton extends ComponentCommand {
 		}
 
 		await ctx.deferUpdate();
-
-		const button = new Button()
-			.setCustomId("move-post-vote")
-			.setLabel(
-				`Votar a favor (${updated.voterIds.length}/${CONFIG.POST_MOVE.REQUIRED_VOTES})`,
-			)
-			.setStyle(ButtonStyle.Primary);
-
-		return ctx.editResponse({
+		return ctx.editOrReply({
 			embeds: [
-				Embeds.postMoveVoteEmbed({
+				postMoveVoteEmbed({
 					targetForumId: updated.targetForumId,
 					reason: updated.reason,
 					initiatorId: updated.initiatorId,
@@ -109,37 +87,34 @@ export default class MovePostVoteButton extends ComponentCommand {
 					requiredVotes: CONFIG.POST_MOVE.REQUIRED_VOTES,
 				}),
 			],
-			components: [new ActionRow<Button>().setComponents([button])],
+			components: [moveVoteRow(updated.voterIds.length, CONFIG.POST_MOVE.REQUIRED_VOTES)],
 		});
 	}
 
 	private async executeMove(
-		ctx: ComponentContext<typeof this.componentType>,
-		data: ExecuteMoveI,
+		ctx: ComponentContext<"Button">,
+		data: {
+			threadId: string;
+			threadName: string;
+			sourceForumId: string;
+			targetForumId: string;
+			reason: string;
+			movedById: string;
+		},
 	) {
 		await ctx.deferUpdate();
+		const runtime = getRuntime();
+		const claimed = await runtime.services.movePost.deletePending(data.threadId);
+		if (claimed.length === 0) return;
 
-		// Reclama la fila pendiente: si otro click concurrente ya la borró,
-		// el traslado ya está en marcha y no debe ejecutarse dos veces
-		const claimed = await movePostService.deletePending(data.threadId);
-		if (!claimed.length) return;
-
-		const moved = await movePostService
-			.executeMove(ctx.client, data)
-			.catch((err) => {
-				console.error("Failed to move post (vote path):", err);
-				return null;
-			});
-
+		const moved = await runtime.services.movePost.executeMove(data).catch((error) => {
+			runtime.logger.error({ error }, "failed to move post");
+			return null;
+		});
 		if (!moved) {
 			await ctx
 				.followup({
-					embeds: [
-						Embeds.errorEmbed(
-							"Error",
-							"No se pudo mover el post. Inténtalo de nuevo más tarde.",
-						),
-					],
+					embeds: [errorEmbed("Error", "No se pudo mover el post. Intentá de nuevo más tarde.")],
 					flags: MessageFlags.Ephemeral,
 				})
 				.catch(() => {});

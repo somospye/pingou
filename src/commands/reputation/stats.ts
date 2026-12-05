@@ -1,14 +1,8 @@
-import {
-	Command,
-	type CommandContext,
-	createUserOption,
-	Declare,
-	Options,
-} from "seyfert";
+import { Command, type CommandContext, createUserOption, Declare, Options } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { reputationRepository } from "@/repositories/reputationRepository";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { errorEmbed, repStatsEmbed } from "@/discord/embeds";
 
 const options = {
 	usuario: createUserOption({
@@ -25,31 +19,25 @@ const options = {
 export default class StatsCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const target = ctx.options.usuario ?? ctx.author;
-
 		if (ctx.options.usuario?.bot) {
 			return ctx.write({
-				embeds: [Embeds.errorEmbed("Error", "Los bots no tienen reputación.")],
+				embeds: [errorEmbed("Error", "Los bots no tienen reputación.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
-		const points = await reputationRepository.getReputation(target.id);
-
-		const sortedTiers = [...CONFIG.REP_TIERS].sort(
-			(a, b) => b.minPoints - a.minPoints,
-		);
-
-		const currentTier = sortedTiers.find((t) => points >= t.minPoints) ?? null;
-
+		const points = await getRuntime().repos.users.getRep(target.id);
+		const sorted = [...CONFIG.REP_TIERS].sort((a, b) => b.minPoints - a.minPoints);
+		const currentTier = sorted.find((tier) => points >= tier.minPoints) ?? null;
 		const nextTier =
-			sortedTiers
+			sorted
 				.slice()
 				.reverse()
-				.find((t) => points < t.minPoints) ?? null;
+				.find((tier) => points < tier.minPoints) ?? null;
 
 		await ctx.write({
 			embeds: [
-				Embeds.repStatsEmbed({
+				repStatsEmbed({
 					userId: target.id,
 					username: target.username,
 					avatarUrl: target.avatarURL(),

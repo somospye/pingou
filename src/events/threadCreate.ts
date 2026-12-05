@@ -1,82 +1,65 @@
-import {
-	Container,
-	createEvent,
-	Section,
-	TextDisplay,
-	Thumbnail,
-} from "seyfert";
+import { Container, createEvent, Section, TextDisplay, Thumbnail } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { aiService } from "@/services/ai";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { forumThreadEmbed } from "@/discord/embeds";
 
-const processedThreads = new Set<string>();
+const processed = new Set<string>();
 
 export default createEvent({
 	data: { once: false, name: "threadCreate" },
 	async run(thread, client) {
-		if (processedThreads.has(thread.id)) return;
-		processedThreads.add(thread.id);
-
-		setTimeout(() => processedThreads.delete(thread.id), 10000);
+		if (processed.has(thread.id)) return;
+		processed.add(thread.id);
+		setTimeout(() => processed.delete(thread.id), 10_000);
 
 		if (!(thread as { newlyCreated?: true }).newlyCreated) return;
-
-		const forum = await client.channels.fetch(thread.parentId);
-
-		if (!forum || !("parentId" in forum)) return;
-
+		if (!thread.parentId) return;
+		const forum = await client.channels.fetch(thread.parentId).catch(() => null);
+		if (!forum || !forum.isForum()) return;
 		if (forum.parentId !== CONFIG.CATEGORIES.FORUMS) return;
 
-		// Sin el intent de Message Content Pingou no puede leer la descripción
-		// del post, así que en vez de responder con IA invita a mencionarlo.
-		const isVague = aiService.classify(thread.name) === "VAGA";
+		const ownerId = thread.ownerId ?? "0";
+		const isVague = thread.name.trim().split(/\s+/).length < 3 || thread.name.trim().length < 15;
 		const lines = [
-			`## ¡Hola, <@${thread.ownerId}>!`,
+			`## ¡Hola, <@${ownerId}>!`,
 			"Alguien de la comunidad te va a ayudar pronto.",
 			`-# Mientras tanto, puedes mencionarme (<@${client.me.id}>) con tu duda y te respondo.`,
 		];
-		if (isVague) {
-			lines.push(
-				"-# Si puedes, agrega más detalles al post: así es más fácil que te ayuden.",
-			);
-		}
+		if (isVague)
+			lines.push("-# Si puedes, agrega más detalles al post: así es más fácil que te ayuden.");
 
 		const avatar = client.me.avatarURL();
 		const text = new TextDisplay().setContent(lines.join("\n"));
-		await client.messages.write(thread.id, {
-			components: [
-				new Container()
-					.setColor(0x5865f2)
-					.addComponents(
-						avatar
-							? new Section()
-									.addComponents(text)
-									.setAccessory(new Thumbnail().setMedia(avatar))
-							: text,
-					),
-			],
-			flags: MessageFlags.IsComponentsV2,
-			allowed_mentions: { parse: [] },
-		});
+		await client.messages
+			.write(thread.id, {
+				components: [
+					new Container()
+						.setColor(0x5865f2)
+						.addComponents(
+							avatar
+								? new Section().addComponents(text).setAccessory(new Thumbnail().setMedia(avatar))
+								: text,
+						),
+				],
+				flags: MessageFlags.IsComponentsV2,
+				allowed_mentions: { parse: [] },
+			})
+			.catch((error) => getRuntime().logger.error({ error }, "failed to send forum welcome"));
 
-		const programadoresChannelId = CONFIG.CHANNELS.CHAT_PROGRAMADORES;
-		if (programadoresChannelId) {
-			const forumChannelName = forum.name || "foro";
-
-			const forumEmbed = Embeds.forumThreadEmbed({
-				title: thread.name,
-				threadId: thread.id,
-				ownerId: thread.ownerId!,
-				guildId: thread.guildId!,
-				forumName: forumChannelName,
-			});
-
-			await client.messages
-				.write(programadoresChannelId, {
-					embeds: [forumEmbed],
-				})
-				.catch(console.error);
-		}
+		if (!CONFIG.CHANNELS.CHAT_PROGRAMADORES) return;
+		await getRuntime()
+			.discord.sendMessage(CONFIG.CHANNELS.CHAT_PROGRAMADORES, {
+				embeds: [
+					forumThreadEmbed({
+						title: thread.name,
+						threadId: thread.id,
+						ownerId,
+						guildId: thread.guildId ?? CONFIG.GUILD_ID,
+						forumName: forum.name,
+					}),
+				],
+			})
+			.catch(() => {});
 	},
 });

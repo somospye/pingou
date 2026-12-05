@@ -9,21 +9,12 @@ import {
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { moderationService } from "@/services/moderationService";
-import { Embeds } from "@/utils/embeds";
-import {
-	buildDisplayUser,
-	fetchTargetMember,
-	notifyWithFallback,
-	validateModerationLimit,
-	validateModerationTarget,
-} from "@/utils/moderation";
+import { getRuntime } from "@/core/container";
+import { errorEmbed, successEmbed, warnDMEmbed } from "@/discord/embeds";
+import { enforceLimit, notifyWithFallback, validateTarget } from "./flow";
 
 const options = {
-	usuario: createUserOption({
-		description: "El usuario a advertir",
-		required: true,
-	}),
+	usuario: createUserOption({ description: "El usuario a advertir", required: true }),
 	razon: createStringOption({
 		description: "Razón de la advertencia",
 		required: true,
@@ -35,11 +26,7 @@ const options = {
 	name: "warn",
 	description: "Envía una advertencia a un usuario",
 	props: {
-		requiredRoles: [
-			CONFIG.ROLES.ADMIN,
-			CONFIG.ROLES.MODERATOR,
-			CONFIG.ROLES.HELPER,
-		],
+		requiredRoles: [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER],
 	},
 })
 @Options(options)
@@ -47,84 +34,59 @@ const options = {
 export default class WarnCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const { usuario, razon } = ctx.options;
-		const { guildId } = ctx;
-
+		const guildId = ctx.guildId;
 		if (!guildId) return;
-
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Error",
-						"No podés realizar esta acción sobre un bot.",
-					),
-				],
+				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 
 		await ctx.deferReply(true);
-
-		if (!(await validateModerationLimit(ctx, "warn"))) return;
-
-		const targetMember = await fetchTargetMember(ctx, guildId, usuario.id);
-		if (
-			!(await validateModerationTarget(ctx, {
-				targetUserId: usuario.id,
-				targetMember,
-				requireMember: false,
-				selfActionMessage: "No puedes advertirte a ti mismo.",
-			}))
-		) {
+		if (!(await enforceLimit(ctx, "warn"))) return;
+		if (!(await validateTarget(ctx, usuario.id, false, "No puedes advertirte a ti mismo.")).ok)
 			return;
-		}
 
-		const action = await moderationService.logAction({
+		const runtime = getRuntime();
+		const action = await runtime.services.moderation.logAction({
 			type: "warn",
 			targetUserId: usuario.id,
 			moderatorId: ctx.author.id,
 			guildId,
 			reason: razon,
 		});
-
-		if (!action) return;
-
-		const guild = await ctx.client.guilds.fetch(guildId).catch(() => null);
-		await notifyWithFallback(ctx.client, {
-			userId: usuario.id,
-			dmPayload: {
+		const guildName = await runtime.discord.fetchGuildName(guildId).catch(() => "el servidor");
+		await notifyWithFallback(
+			usuario.id,
+			{
 				embeds: [
-					Embeds.warnDMEmbed({
-						guildName: guild?.name || "el servidor",
+					warnDMEmbed({
+						guildName,
 						reason: razon,
 						caseId: action.id,
 						moderatorTag: ctx.author.username,
 					}),
 				],
 			},
-			fallbackPayload: {
-				content: `<@${usuario.id}> Recibiste una Advertencia, pero tenias los MDs cerrados. Te recomendamos revisar </cases:1399840670063005887> para más información.`,
-			},
-			fallbackChannelId: CONFIG.CHANNELS.CHAT_GENERAL,
-		});
+			"Recibiste una advertencia pero tenías los MD cerrados. Revisá `/cases`.",
+		);
 
-		const displayTarget = buildDisplayUser(usuario);
-		await moderationService.sendAuditLog(ctx.client, {
+		await runtime.services.moderation.sendAuditLog({
 			caseId: action.id,
 			type: "warn",
-			targetUserId: displayTarget.id,
-			targetTag: displayTarget.tag,
+			targetUserId: usuario.id,
+			targetTag: usuario.username,
 			moderatorId: ctx.author.id,
 			moderatorTag: ctx.author.username,
 			reason: razon,
-			targetAvatar: displayTarget.avatar,
+			targetAvatar: usuario.avatarURL(),
 		});
 
-		const warns = await moderationService.getUserWarns(usuario.id, guildId);
-
+		const warns = await runtime.services.moderation.getUserWarns(usuario.id, guildId);
 		await ctx.editOrReply({
 			embeds: [
-				Embeds.successEmbed(
+				successEmbed(
 					"Advertencia Registrada",
 					`**${usuario.username}** advertido.\nCaso: #${action.id}\nWarns activos: ${warns.length}`,
 				),

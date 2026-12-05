@@ -1,24 +1,16 @@
-import type { UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
-import { Embeds } from "@/utils/embeds";
-
-export interface ReportData {
-	reporterId: string;
-	reporterTag: string;
-	reportedUserId: string;
-	reportedTag?: string;
-	reason: string;
-	evidence?: string;
-	messageUrl?: string;
-	messageExcerpt?: string;
-}
+import type { Logger } from "@/core/logger";
+import type { DiscordApi } from "@/core/ports";
+import { type ReportInput, reportEmbed } from "@/discord/embeds";
 
 export class ReportService {
-	async sendReport(client: UsingClient, data: ReportData) {
-		await client.messages.write(CONFIG.CHANNELS.REPORTS, {
-			embeds: [Embeds.reportEmbed(data)],
-		});
+	constructor(
+		private readonly discord: DiscordApi,
+		private readonly logger: Logger,
+	) {}
+
+	async sendReport(data: ReportInput): Promise<void> {
+		await this.discord.sendMessage(CONFIG.CHANNELS.REPORTS, { embeds: [reportEmbed(data)] });
+		this.logger.info({ reportedUserId: data.reportedUserId }, "report sent");
 	}
 }
-
-export const reportService = new ReportService();

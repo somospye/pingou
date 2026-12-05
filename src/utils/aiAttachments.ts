@@ -1,60 +1,86 @@
-import type { Message } from "seyfert";
-import { CONFIG } from "@/config";
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_IMAGES = 4;
-const TEXT_EXTENSIONS =
-	/\.(txt|md|log|json|ya?ml|toml|ini|env\.example|csv|xml|html?|css|s[ac]ss|js|jsx|ts|tsx|mjs|cjs|py|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|swift|sql|sh|bash|lua|dart|vue|svelte)$/i;
+import type { AttachmentInfo } from "@/core/ports";
 
 export interface LoadedAttachments {
 	images: string[];
-	files: { name: string; text: string }[];
+	files: Array<{ name: string; text: string }>;
 	skipped: string[];
 }
 
+export interface AttachmentLimits {
+	maxImageBytes: number;
+	maxImages: number;
+	maxTextBytes: number;
+	maxTextChars: number;
+	maxTotalBytes: number;
+}
+
+export const DEFAULT_ATTACHMENT_LIMITS: AttachmentLimits = {
+	maxImageBytes: 5 * 1024 * 1024,
+	maxImages: 4,
+	maxTextBytes: 100_000,
+	maxTextChars: 8_000,
+	maxTotalBytes: 20 * 1024 * 1024,
+};
+
+const TEXT_EXTENSIONS =
+	/\.(txt|md|log|json|ya?ml|toml|ini|env\.example|csv|xml|html?|css|s[ac]ss|js|jsx|ts|tsx|mjs|cjs|py|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|swift|sql|sh|bash|lua|dart|vue|svelte)$/i;
+
+export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
+
 /**
- * Descarga los adjuntos de un mensaje que menciona a Pingou (los adjuntos de
- * esos mensajes llegan sin Message Content). Las imágenes se convierten a
- * data URL en base64 y los archivos de texto se leen recortados. Lo que no
- * se puede usar queda en `skipped`.
+ * Fetches attachments with per-item limits, an overall byte budget and a
+ * timeout. Anything unsupported or over budget is reported in `skipped`.
  */
 export async function loadAttachments(
-	message: Message,
+	attachments: readonly AttachmentInfo[],
+	options: { limits?: Partial<AttachmentLimits>; fetcher?: Fetcher; timeoutMs?: number } = {},
 ): Promise<LoadedAttachments> {
+	const limits = { ...DEFAULT_ATTACHMENT_LIMITS, ...options.limits };
+	const fetcher = options.fetcher ?? fetch;
+	const timeoutMs = options.timeoutMs ?? 10_000;
 	const result: LoadedAttachments = { images: [], files: [], skipped: [] };
-	const { MAX_TEXT_BYTES, MAX_TEXT_CHARS } = CONFIG.AI.ATTACHMENTS;
+	let totalBytes = 0;
 
-	for (const att of message.attachments) {
-		const type = att.contentType ?? "";
+	for (const attachment of attachments) {
+		const type = attachment.contentType ?? "";
 		try {
 			if (type.startsWith("image/")) {
-				if (result.images.length >= MAX_IMAGES || att.size > MAX_IMAGE_BYTES) {
-					result.skipped.push(att.filename);
+				if (result.images.length >= limits.maxImages || attachment.size > limits.maxImageBytes) {
+					result.skipped.push(attachment.filename);
 					continue;
 				}
-				const res = await fetch(att.url);
-				if (!res.ok) throw new Error(`HTTP ${res.status}`);
-				const base64 = Buffer.from(await res.arrayBuffer()).toString("base64");
-				result.images.push(`data:${type};base64,${base64}`);
+				if (totalBytes + attachment.size > limits.maxTotalBytes) {
+					result.skipped.push(attachment.filename);
+					continue;
+				}
+				const response = await fetcher(attachment.url, { signal: AbortSignal.timeout(timeoutMs) });
+				if (!response.ok) throw new Error(`HTTP ${response.status}`);
+				const buffer = await response.arrayBuffer();
+				totalBytes += buffer.byteLength;
+				result.images.push(`data:${type};base64,${Buffer.from(buffer).toString("base64")}`);
 				continue;
 			}
 
 			const isText =
 				type.startsWith("text/") ||
 				type.includes("json") ||
-				TEXT_EXTENSIONS.test(att.filename);
-			if (isText && att.size <= MAX_TEXT_BYTES) {
-				const res = await fetch(att.url);
-				if (!res.ok) throw new Error(`HTTP ${res.status}`);
-				const text = (await res.text()).slice(0, MAX_TEXT_CHARS);
-				result.files.push({ name: att.filename, text });
+				TEXT_EXTENSIONS.test(attachment.filename);
+			if (isText && attachment.size <= limits.maxTextBytes) {
+				if (totalBytes + attachment.size > limits.maxTotalBytes) {
+					result.skipped.push(attachment.filename);
+					continue;
+				}
+				const response = await fetcher(attachment.url, { signal: AbortSignal.timeout(timeoutMs) });
+				if (!response.ok) throw new Error(`HTTP ${response.status}`);
+				const text = (await response.text()).slice(0, limits.maxTextChars);
+				totalBytes += text.length;
+				result.files.push({ name: attachment.filename, text });
 				continue;
 			}
 
-			result.skipped.push(att.filename);
-		} catch (err) {
-			console.error(`Failed to load attachment ${att.filename}:`, err);
-			result.skipped.push(att.filename);
+			result.skipped.push(attachment.filename);
+		} catch {
+			result.skipped.push(attachment.filename);
 		}
 	}
 

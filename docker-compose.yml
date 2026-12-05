@@ -1,13 +1,18 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: pingou_postgres
     environment:
       POSTGRES_USER: pingoubot
       POSTGRES_PASSWORD: pingou123
       POSTGRES_DB: pingou
-    ports: 
-      - '5432:5432'
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pingoubot -d pingou"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     volumes:
       - postgres_data:/var/lib/postgresql/data
 

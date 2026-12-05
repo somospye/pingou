@@ -1,42 +1,35 @@
-import { createMiddleware } from "seyfert";
+import { type CommandContext, createMiddleware } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
-import { cooldownService } from "@/services/cooldown";
-import { Embeds } from "@/utils/embeds";
+import { getRuntime } from "@/core/container";
+import { errorEmbed } from "@/discord/embeds";
 
-export const CooldownMiddleware = createMiddleware<void>(
+export const CooldownMiddleware = createMiddleware<void, CommandContext>(
 	async ({ context, next, stop }) => {
-		const cooldownAmount = context.command.props.cooldown;
-
-		if (!cooldownAmount) return next();
+		const seconds = context.command.props.cooldown;
+		if (!seconds) return next();
 
 		const userId = context.author.id;
 		const key =
-			context.command.props.cooldownKey ||
-			("name" in context.command ? context.command.name : "global") ||
-			"global";
+			context.command.props.cooldownKey ??
+			("name" in context.command ? context.command.name : "global");
+		const { rateLimit } = getRuntime().services;
 
-		const currentCooldown = await cooldownService.getCooldown(userId, key);
-
-		if (currentCooldown) {
-			const expiresAt = Math.floor(currentCooldown.expiresAt.getTime() / 1000);
-			const remaining = Math.ceil(
-				(currentCooldown.expiresAt.getTime() - Date.now()) / 1000,
-			);
-
+		const active = await rateLimit.getCooldown(userId, key);
+		if (active) {
+			const expiresAt = Math.floor(active.expiresAt.getTime() / 1000);
 			await context.write({
 				embeds: [
-					Embeds.errorEmbed(
+					errorEmbed(
 						"Cooldown Activo",
 						`Este comando tiene un tiempo de espera. Podrás volver a usarlo <t:${expiresAt}:R>.`,
 					),
 				],
 				flags: MessageFlags.Ephemeral,
 			});
-
-			return stop(`Cooldown activo - ${key} - ${userId} : ${remaining}s`);
+			return stop("Cooldown activo");
 		}
 
-		await cooldownService.setCooldown(userId, key, cooldownAmount);
+		await rateLimit.setCooldown(userId, key, seconds);
 		return next();
 	},
 );

@@ -1,37 +1,29 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
-import { aiSourcesStore } from "@/services/aiSources";
+import { getRuntime } from "@/core/container";
+import { parseAiSources } from "@/discord/customIds";
 
-/**
- * Handler del botón "📚 Ver fuentes" que aparece bajo respuestas IA cuando
- * se consultaron 2+ fuentes en investigación web. Responde ephemeral con
- * la lista numerada (los números coinciden con las citas [N] del answer).
- *
- * El customId es `ai-sources:<key>` donde key es un UUID-prefix de 8 chars
- * que indexa el store en memoria. Si el key expiró (1h) o no existe, le
- * dice al usuario que las fuentes ya no están disponibles.
- */
 export default class AISourceButton extends ComponentCommand {
 	override componentType = "Button" as const;
 
-	override filter(ctx: ComponentContext<typeof this.componentType>) {
-		return ctx.customId.startsWith("ai-sources:");
+	override filter(ctx: ComponentContext<"Button">) {
+		return parseAiSources(ctx.customId) !== null;
 	}
 
-	override async run(ctx: ComponentContext<typeof this.componentType>) {
-		const key = ctx.customId.slice("ai-sources:".length);
-		const urls = aiSourcesStore.get(key);
-
+	override async run(ctx: ComponentContext<"Button">) {
+		const key = parseAiSources(ctx.customId);
+		const urls = key
+			? await getRuntime()
+					.memory.getSources(key)
+					.catch(() => null)
+			: null;
 		if (!urls?.length) {
 			return ctx.write({
-				content:
-					"Las fuentes de esta respuesta ya no están disponibles (expiraron tras una hora).",
+				content: "Las fuentes de esta respuesta ya no están disponibles (expiraron tras una hora).",
 				flags: MessageFlags.Ephemeral,
 			});
 		}
-
-		// Los <> evitan que Discord genere la vista previa de cada link
-		const list = urls.map((u, i) => `${i + 1}. <${u}>`).join("\n");
+		const list = urls.map((url, index) => `${index + 1}. <${url}>`).join("\n");
 		return ctx.write({
 			content: `**Fuentes consultadas:**\n${list}`,
 			flags: MessageFlags.Ephemeral,

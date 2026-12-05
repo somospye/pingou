@@ -1,10 +1,10 @@
 import { createEvent } from "seyfert";
-import { inviteService } from "@/services/inviteService";
+import { getRuntime } from "@/core/container";
 
 export default createEvent({
 	data: { once: false, name: "inviteDelete" },
 	async run(invite) {
 		if (!invite.guildId) return;
-		inviteService.cacheRemove(invite.code, invite.guildId);
+		getRuntime().services.invites.cacheRemove(invite.code, invite.guildId);
 	},
 });

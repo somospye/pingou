@@ -1,33 +1,26 @@
 import type { Message, UsingClient } from "seyfert";
-import { CONFIG } from "@/config";
-import { censorService } from "@/services/censorService";
+import { getRuntime } from "@/core/container";
+import { repostAsUser } from "@/discord/webhooks";
 
-export async function handleWordCensor(
-	message: Message,
-	client: UsingClient,
-): Promise<boolean> {
-	if (!CONFIG.CENSOR_ENABLED) return false;
-	if (!censorService.words.length) return false;
+export async function handleWordCensor(message: Message, client: UsingClient): Promise<boolean> {
+	const runtime = getRuntime();
+	if (!runtime.env.FEATURE_CENSOR || runtime.services.censor.list.length === 0) return false;
 
-	const censored = censorService.censor(message.content ?? "");
+	const censored = runtime.services.censor.censor(message.content ?? "");
 	if (!censored) return false;
 
 	const displayName = message.member?.displayName ?? message.author.username;
-
-	await message
-		.delete("Blacklisted word censored")
-		.catch((err) =>
-			console.error("Failed to delete blacklisted message:", err),
-		);
-
-	await censorService.repostAsUser(message, censored).catch(async (err) => {
-		console.error("Failed to repost censored message via webhook:", err);
-		await client.messages
-			.write(message.channelId, { content: `**${displayName}:** ${censored}` })
-			.catch((fallbackErr) =>
-				console.error("Failed to send censored fallback message:", fallbackErr),
-			);
+	await message.delete("Blacklisted word censored").catch((error) => {
+		runtime.logger.error({ error }, "failed to delete censored message");
 	});
 
+	try {
+		await repostAsUser(client, message, censored);
+	} catch (error) {
+		runtime.logger.error({ error }, "failed to repost censored message");
+		await client.messages
+			.write(message.channelId, { content: `**${displayName}:** ${censored}` })
+			.catch(() => {});
+	}
 	return true;
 }

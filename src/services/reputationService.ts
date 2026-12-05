@@ -1,177 +1,140 @@
-import type { GuildMemberStructure, UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
-import { reputationRepository } from "@/repositories/reputationRepository";
-import { Embeds } from "@/utils/embeds";
+import type { Logger } from "@/core/logger";
+import type { DiscordApi, MemberInfo } from "@/core/ports";
+import { repLogEmbed, repRoleDownEmbed, repRoleUpEmbed } from "@/discord/embeds";
+import type { ReputationRepository } from "@/repositories/reputationRepository";
 
-export interface CreateRepLogI {
-	receiverId: string;
-	receiverName: string;
+export interface RepChangeResult {
+	points: number;
+	prevPoints: number;
+	addedRoles: string[];
+	removedRoles: string[];
+}
+
+export interface RepLogData {
 	giverId: string;
 	giverName: string;
+	receiverId: string;
+	receiverName: string;
 	points: number;
 	newRoles: string[];
 }
 
-export interface AddRep {
-	guildId: string;
-	receiverId: string;
-	giverId: string;
-	amount?: number;
-	reason?: string;
+type Tier = { minPoints: number; roleId: string };
+
+export function resolveTier(points: number, tiers: readonly Tier[]): Tier | null {
+	const sorted = [...tiers].sort((a, b) => a.minPoints - b.minPoints);
+	let current: Tier | null = null;
+	for (const tier of sorted) {
+		if (points >= tier.minPoints) current = tier;
+		else break;
+	}
+	return current;
 }
 
 export class ReputationService {
-	async addRepAndCheckRoles(
-		client: UsingClient,
-		data: AddRep,
-	): Promise<{
-		points: number;
-		prevPoints: number;
-		addedRoles: string[];
-		removedRoles: string[];
-	}> {
-		const { guildId, receiverId, giverId, amount = 1, reason = "ayuda" } = data;
+	constructor(
+		private readonly repo: ReputationRepository,
+		private readonly discord: DiscordApi,
+		private readonly logger: Logger,
+	) {}
 
-		const prevPoints = await reputationRepository.getReputation(receiverId);
-		const points = await reputationRepository.addReputation(
-			receiverId,
-			giverId,
-			amount,
-			reason,
-		);
-
-		let member: GuildMemberStructure;
-		try {
-			member = await client.members.fetch(guildId, receiverId);
-		} catch {
-			return { points, prevPoints, addedRoles: [], removedRoles: [] };
-		}
-
-		const { added, removed } = await this.syncMemberTierRoles(
-			member,
-			points,
-			CONFIG.REP_TIERS,
-			CONFIG.ROLES.NOVATO,
-		);
-
-		return {
-			points,
-			prevPoints,
-			addedRoles: added,
-			removedRoles: removed,
-		};
+	async addRep(
+		guildId: string,
+		receiverId: string,
+		giverId: string,
+		amount = 1,
+		reason = "ayuda",
+	): Promise<RepChangeResult> {
+		const prevPoints = await this.repo.getReputation(receiverId);
+		const points = await this.repo.addReputation(receiverId, giverId, amount, reason);
+		return this.syncRoles(guildId, receiverId, points, prevPoints);
 	}
 
-	async removeRepAndCheckRoles(
-		client: UsingClient,
-		data: AddRep,
-	): Promise<{
-		points: number;
-		prevPoints: number;
-		addedRoles: string[];
-		removedRoles: string[];
-	}> {
-		const {
-			guildId,
-			receiverId,
-			giverId,
-			amount = 1,
-			reason = "manual",
-		} = data;
-
-		const prevPoints = await reputationRepository.getReputation(receiverId);
-		const points = await reputationRepository.removeReputation(
-			receiverId,
-			giverId,
-			amount,
-			reason,
-		);
-
-		let member: GuildMemberStructure;
-		try {
-			member = await client.members.fetch(guildId, receiverId);
-		} catch {
-			return { points, prevPoints, addedRoles: [], removedRoles: [] };
-		}
-
-		const { added, removed } = await this.syncMemberTierRoles(
-			member,
-			points,
-			CONFIG.REP_TIERS,
-			CONFIG.ROLES.NOVATO,
-		);
-
-		return {
-			points,
-			prevPoints,
-			addedRoles: added,
-			removedRoles: removed,
-		};
+	async removeRep(
+		guildId: string,
+		receiverId: string,
+		giverId: string,
+		amount = 1,
+		reason = "manual",
+	): Promise<RepChangeResult> {
+		const prevPoints = await this.repo.getReputation(receiverId);
+		const points = await this.repo.removeReputation(receiverId, giverId, amount, reason);
+		return this.syncRoles(guildId, receiverId, points, prevPoints);
 	}
 
-	async sendLogRep(client: UsingClient, data: CreateRepLogI) {
-		const channelId = CONFIG.CHANNELS.REP_LOG;
-		if (!channelId) {
-			console.info(
-				`[Rep] ${data.giverName} (${data.giverId}) le dio rep a ${data.receiverName} (${data.receiverId})`,
-			);
-			return;
-		}
-
-		const embed = Embeds.repLogEmbed(data);
-
-		await client.messages.write(channelId, {
-			embeds: [embed],
-		});
+	private async syncRoles(
+		guildId: string,
+		receiverId: string,
+		points: number,
+		prevPoints: number,
+	): Promise<RepChangeResult> {
+		const member = await this.discord.fetchMember(guildId, receiverId).catch(() => null);
+		if (!member) return { points, prevPoints, addedRoles: [], removedRoles: [] };
+		const { added, removed } = await this.syncMemberTierRoles(guildId, member, points);
+		return { points, prevPoints, addedRoles: added, removedRoles: removed };
 	}
 
 	private async syncMemberTierRoles(
-		member: GuildMemberStructure,
+		guildId: string,
+		member: MemberInfo,
 		points: number,
-		tiers: Tier[],
-		novatoRoleId?: string,
 	): Promise<{ added: string[]; removed: string[] }> {
-		const currentTier = resolveTier(points, tiers);
-		const memberRoles = new Set(member.roles.keys);
+		const currentTier = resolveTier(points, CONFIG.REP_TIERS);
 		const desired = currentTier?.roleId ?? null;
-
+		const memberRoles = new Set(member.roles);
 		const toAdd = desired && !memberRoles.has(desired) ? [desired] : [];
-		const toRemove = [
-			...tiers
-				.map((t) => t.roleId)
-				.filter((id) => id !== desired && memberRoles.has(id)),
-			...(novatoRoleId && currentTier && memberRoles.has(novatoRoleId)
-				? [novatoRoleId]
-				: []),
-		];
+		const toRemove = CONFIG.REP_TIERS.map((tier) => tier.roleId).filter(
+			(roleId) => roleId !== desired && memberRoles.has(roleId),
+		);
+		if (currentTier && CONFIG.ROLES.NOVATO && memberRoles.has(CONFIG.ROLES.NOVATO)) {
+			toRemove.push(CONFIG.ROLES.NOVATO);
+		}
 
-		await Promise.all([
-			...toRemove.map((id) => member.roles.remove(id).catch(console.error)),
-			...toAdd.map((id) => member.roles.add(id).catch(console.error)),
+		const results = await Promise.allSettled([
+			...toRemove.map((roleId) => this.discord.removeRole(guildId, member.id, roleId)),
+			...toAdd.map((roleId) => this.discord.addRole(guildId, member.id, roleId)),
 		]);
-
+		const failed = results.filter((result) => result.status === "rejected");
+		if (failed.length > 0)
+			this.logger.warn({ failed: failed.length }, "some reputation roles failed");
 		return { added: toAdd, removed: toRemove };
 	}
-}
 
-export const reputationService = new ReputationService();
-
-type Tier = {
-	minPoints: number;
-	roleId: string;
-};
-
-function resolveTier(points: number, tiers: Tier[]): Tier | null {
-	const sorted = [...tiers].sort((a, b) => a.minPoints - b.minPoints);
-	let current: Tier | null = null;
-
-	for (const tier of sorted) {
-		if (points >= tier.minPoints) {
-			current = tier;
-		} else {
-			break;
+	async sendLogRep(data: RepLogData): Promise<void> {
+		if (!CONFIG.CHANNELS.REP_LOG) {
+			this.logger.info(
+				{ giverId: data.giverId, receiverId: data.receiverId, points: data.points },
+				"rep log channel not configured",
+			);
+			return;
+		}
+		try {
+			await this.discord.sendMessage(CONFIG.CHANNELS.REP_LOG, { embeds: [repLogEmbed(data)] });
+		} catch (error) {
+			this.logger.error({ error }, "failed to send reputation log");
 		}
 	}
 
-	return current;
+	async announceRoleUp(
+		channelId: string,
+		userId: string,
+		roleNames: string[],
+		points: number,
+	): Promise<void> {
+		await this.discord
+			.sendMessage(channelId, { embeds: [repRoleUpEmbed({ userId, roleNames, points })] })
+			.catch((error) => this.logger.error({ error }, "failed to announce role up"));
+	}
+
+	async announceRoleDown(
+		channelId: string,
+		userId: string,
+		roleNames: string[],
+		points: number,
+	): Promise<void> {
+		await this.discord
+			.sendMessage(channelId, { embeds: [repRoleDownEmbed({ userId, roleNames, points })] })
+			.catch((error) => this.logger.error({ error }, "failed to announce role down"));
+	}
 }
