@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { botConfig } from "@/config/bot";
 import { CONFIG, validateConfig } from "@/config/constants";
 import { parseEnv } from "@/config/env";
 
@@ -31,5 +32,11 @@ describe("config", () => {
 
 	test("rejects missing secrets", () => {
 		expect(() => parseEnv({})).toThrow();
+	});
+
+	test("builds the bot runtime config with GuildMembers", () => {
+		const config = botConfig();
+		expect(config.intents & 2).toBeTruthy();
+		expect(config.intents & 32768).toBeFalsy();
 	});
 });

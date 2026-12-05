@@ -30,7 +30,7 @@ export const envSchema = z.object({
 	AI_MODEL_FAST: csv,
 	AI_MODEL_COMPLEX: csv,
 	AI_MODEL_VISION: csv,
-	LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+	LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 	RUN_MIGRATIONS: boolFromEnv(false),
 	FEATURE_RESEARCH: boolFromEnv(true),
 	FEATURE_CENSOR: boolFromEnv(false),

@@ -1,11 +1,12 @@
 import { Client, type ParseClient } from "seyfert";
 import { assertConfig, CONFIG, getEnv } from "@/config";
+import { botConfig } from "@/config/bot";
 import { createRuntime, setRuntime } from "@/core/container";
 import { createLogger } from "@/core/logger";
 import { createDatabase } from "@/database/client";
 import { runMigrations } from "@/database/migrate";
 import { SeyfertDiscordApi } from "@/discord/api";
-import type { middlewares } from "@/middlewares";
+import { middlewares } from "@/middlewares";
 
 async function bootstrap(): Promise<void> {
 	const env = getEnv();
@@ -24,7 +25,9 @@ async function bootstrap(): Promise<void> {
 
 	const client = new Client({
 		allowedMentions: { parse: [], roles: [CONFIG.ROLES.BUMP] },
+		getRC: () => botConfig(),
 	});
+	client.setServices({ middlewares });
 	const runtime = createRuntime({
 		env,
 		database,
