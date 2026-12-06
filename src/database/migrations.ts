@@ -102,11 +102,6 @@ export const MIGRATIONS: readonly Migration[] = [
 				sources jsonb NOT NULL,
 				expires_at timestamp NOT NULL
 			)`,
-			`CREATE TABLE IF NOT EXISTS ai_conversation_summaries (
-				conversation_key varchar(140) PRIMARY KEY NOT NULL,
-				summary text NOT NULL,
-				updated_at timestamp DEFAULT now() NOT NULL
-			)`,
 			`CREATE TABLE IF NOT EXISTS ad_posts (
 				id serial PRIMARY KEY NOT NULL,
 				user_id varchar(64) NOT NULL,

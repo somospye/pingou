@@ -45,11 +45,12 @@ describe("repositories", () => {
 		expect(await users.incrementRepEmpleos("u1", 5)).toBe(5);
 	});
 
-	test("cooldowns: set/find/delete", async () => {
+	test("cooldowns: set, find and cleanup", async () => {
 		await cooldowns.set("u2", "daily", new Date(Date.now() + 60_000));
 		expect(await cooldowns.find("u2", "daily")).not.toBeNull();
-		await cooldowns.delete("u2", "daily");
-		expect(await cooldowns.find("u2", "daily")).toBeNull();
+		await cooldowns.set("u2", "expired", new Date(Date.now() - 1));
+		await cooldowns.deleteExpired(new Date());
+		expect(await cooldowns.find("u2", "expired")).toBeNull();
 	});
 
 	test("rate limit slots: atomic claim with retry", async () => {
@@ -185,9 +186,6 @@ describe("repositories", () => {
 		]);
 		const recent = await ai.findRecent("user", "channel", new Date(Date.now() - 60_000), 10);
 		expect(recent.map((row) => row.content)).toEqual(["hola", "hola!"]);
-		await ai.upsertSummary("user:channel", "resumen");
-		expect(await ai.getSummary("user:channel")).toBe("resumen");
-
 		await ai.saveSources("key1", ["https://a.dev"], new Date(Date.now() + 60_000));
 		expect(await ai.getSources("key1")).toEqual(["https://a.dev"]);
 		await ai.saveRecentSources(

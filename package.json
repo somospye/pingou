@@ -27,8 +27,9 @@
 		"prepare": "lefthook install"
 	},
 	"dependencies": {
+		"@ai-sdk/openai-compatible": "3.0.100",
+		"ai": "7.1.1",
 		"drizzle-orm": "0.45.4",
-		"openai": "7.71.0",
 		"pg": "8.23.1",
 		"pino": "10.4.0",
 		"seyfert": "6.0.0",

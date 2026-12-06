@@ -1,12 +1,7 @@
 import { and, desc, eq, gt, lt } from "drizzle-orm";
 import type { AiSource, ChatTurn } from "@/core/types";
 import type { AppDatabase } from "@/database/client";
-import {
-	aiConversationSummaries,
-	aiHistory,
-	aiRecentSources,
-	aiSources,
-} from "@/database/schema/ai";
+import { aiHistory, aiRecentSources, aiSources } from "@/database/schema/ai";
 
 export interface AiTurnRow {
 	role: ChatTurn["role"];
@@ -62,25 +57,6 @@ export class AiRepository {
 
 	async deleteOlderThan(date: Date): Promise<void> {
 		await this.db.delete(aiHistory).where(lt(aiHistory.createdAt, date));
-	}
-
-	async getSummary(conversationKey: string): Promise<string | null> {
-		const [row] = await this.db
-			.select({ summary: aiConversationSummaries.summary })
-			.from(aiConversationSummaries)
-			.where(eq(aiConversationSummaries.conversationKey, conversationKey))
-			.limit(1);
-		return row?.summary ?? null;
-	}
-
-	async upsertSummary(conversationKey: string, summary: string): Promise<void> {
-		await this.db
-			.insert(aiConversationSummaries)
-			.values({ conversationKey, summary })
-			.onConflictDoUpdate({
-				target: aiConversationSummaries.conversationKey,
-				set: { summary, updatedAt: new Date() },
-			});
 	}
 
 	async saveSources(key: string, urls: readonly string[], expiresAt: Date): Promise<void> {

@@ -2,8 +2,6 @@ import { ActionRow, Button, Container, Section, Separator, TextDisplay, Thumbnai
 import { ButtonStyle, MessageFlags } from "seyfert/lib/types";
 import { CUSTOM_IDS, type ThreadNoticeKind } from "./customIds";
 
-export const THREAD_NOTICE_KINDS: readonly ThreadNoticeKind[] = ["job", "service", "project"];
-
 const STAFF_NOTE =
 	"-# El staff no interviene en tratos entre usuarios. Si tienes pruebas de una estafa, repórtala.";
 const CONFIRM_COLOR = 0x5865f2;

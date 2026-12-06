@@ -1,6 +1,5 @@
 import { CONFIG } from "@/config";
 import type { MemberInfo } from "@/core/ports";
-import type { ModActionType } from "@/core/types";
 
 export const CASES_PER_PAGE = 6;
 
@@ -58,8 +57,4 @@ export function validateTarget(input: {
 		return { ok: false, message: "No puedes sancionar a alguien de igual o mayor rango." };
 	}
 	return { ok: true };
-}
-
-export function limitMessage(actionType: ModActionType, limit: number): string {
-	return `Has alcanzado tu límite para **${actionType}** (${limit} usos).`;
 }

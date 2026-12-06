@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chunk, isSnowflake, newId, shortId } from "@/core/ids";
+import { isSnowflake, newId, shortId } from "@/core/ids";
 import { commandMention } from "@/utils/commandMention";
 
 describe("ids", () => {
@@ -7,11 +7,6 @@ describe("ids", () => {
 		expect(isSnowflake("123456789012345678")).toBe(true);
 		expect(isSnowflake("123")).toBe(false);
 		expect(isSnowflake(123)).toBe(false);
-	});
-
-	test("chunks arrays", () => {
-		expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
-		expect(() => chunk([], 0)).toThrow();
 	});
 
 	test("generates ids", () => {

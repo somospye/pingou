@@ -41,10 +41,6 @@ class FakeAiRepository {
 	async getSources(key: string) {
 		return this.sources.get(key)?.urls ?? null;
 	}
-	async getSummary() {
-		return null;
-	}
-	async upsertSummary() {}
 }
 
 describe("AI memory", () => {

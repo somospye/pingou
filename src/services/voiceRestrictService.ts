@@ -3,6 +3,7 @@ import type { Logger } from "@/core/logger";
 import type { DiscordApi } from "@/core/ports";
 import { voiceRestrictDMEmbed, voiceUnrestrictDMEmbed } from "@/discord/embeds";
 import type { ScheduleRow } from "@/repositories/schedulerRepository";
+import { parseJobPayload } from "@/utils/jobPayload";
 import type { SchedulerService } from "./schedulerService";
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
@@ -33,7 +34,7 @@ export class VoiceRestrictService {
 	}
 
 	private async handle(job: ScheduleRow): Promise<void> {
-		const guildId = this.parseGuildId(job.payload);
+		const guildId = parseJobPayload(job.payload).guildId;
 		if (!guildId) {
 			this.logger.warn({ jobId: job.id }, "voice restriction job without guildId");
 			return;
@@ -43,24 +44,5 @@ export class VoiceRestrictService {
 		await this.discord
 			.sendDM(job.userId, { embeds: [voiceUnrestrictDMEmbed(guildName)] })
 			.catch(() => {});
-	}
-
-	private parseGuildId(payload: string | null): string | null {
-		if (!payload) return null;
-		try {
-			const parsed: unknown = JSON.parse(payload);
-			if (typeof parsed === "object" && parsed !== null && "guildId" in parsed) {
-				const value = (parsed as { guildId?: unknown }).guildId;
-				return typeof value === "string" ? value : null;
-			}
-		} catch {
-			return null;
-		}
-		return null;
-	}
-
-	/** Voice restrictions are persisted as scheduler jobs, so no recovery is needed. */
-	async recoverOnStartup(): Promise<void> {
-		this.logger.debug("voice restrictions recovered by scheduler");
 	}
 }

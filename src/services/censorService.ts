@@ -140,5 +140,3 @@ export class CensorService {
 		return added;
 	}
 }
-
-export { normalizeWithMap };

@@ -72,8 +72,7 @@ export default class MuteCommand extends Command {
 
 		await ctx.deferReply(true);
 		if (!(await enforceLimit(ctx, "mute"))) return;
-		if (!(await validateTarget(ctx, usuario.id, true, "No puedes silenciarte a ti mismo.")).ok)
-			return;
+		if (!(await validateTarget(ctx, usuario.id, true, "No puedes silenciarte a ti mismo."))) return;
 
 		const runtime = getRuntime();
 		try {

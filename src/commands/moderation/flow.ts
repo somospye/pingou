@@ -2,7 +2,6 @@ import type { CommandContext } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import type { MemberInfo } from "@/core/ports";
 import type { ModActionType } from "@/core/types";
 import { errorEmbed, noPermissionsEmbed, rateLimitEmbed } from "@/discord/embeds";
 
@@ -28,9 +27,9 @@ export async function validateTarget(
 	targetUserId: string,
 	requireMember: boolean,
 	selfActionMessage: string,
-): Promise<{ ok: boolean; member: MemberInfo | null }> {
+): Promise<boolean> {
 	const guildId = ctx.guildId;
-	if (!guildId) return { ok: false, member: null };
+	if (!guildId) return false;
 	const runtime = getRuntime();
 	const member = await runtime.discord.fetchMember(guildId, targetUserId);
 	const validation = runtime.services.moderation.validateTarget({
@@ -46,9 +45,9 @@ export async function validateTarget(
 			embeds: [errorEmbed("Error", validation.message)],
 			flags: MessageFlags.Ephemeral,
 		});
-		return { ok: false, member };
+		return false;
 	}
-	return { ok: true, member };
+	return true;
 }
 
 export async function notifyWithFallback(

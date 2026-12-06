@@ -60,8 +60,6 @@ export function withSingleSource(text: string, sourceUrls?: readonly string[]): 
 	return `${text}\n-# Fuente: <${sourceUrls[0]}>`;
 }
 
-export { DISCORD_MAX_LENGTH };
-
 const TYPING_INTERVAL_MS = 8_000;
 const TYPING_MAX_MS = 2 * 60_000;
 

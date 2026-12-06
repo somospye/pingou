@@ -75,7 +75,7 @@ export default class RestrictCommand extends Command {
 
 		await ctx.deferReply(true);
 		if (!(await enforceLimit(ctx, "restrict"))) return;
-		if (!(await validateTarget(ctx, usuario.id, true, "No puedes restringirte a ti mismo.")).ok)
+		if (!(await validateTarget(ctx, usuario.id, true, "No puedes restringirte a ti mismo.")))
 			return;
 
 		const roleId = CONFIG.RESTRICTIONS[tipo];

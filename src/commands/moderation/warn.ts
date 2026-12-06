@@ -45,8 +45,7 @@ export default class WarnCommand extends Command {
 
 		await ctx.deferReply(true);
 		if (!(await enforceLimit(ctx, "warn"))) return;
-		if (!(await validateTarget(ctx, usuario.id, false, "No puedes advertirte a ti mismo.")).ok)
-			return;
+		if (!(await validateTarget(ctx, usuario.id, false, "No puedes advertirte a ti mismo."))) return;
 
 		const runtime = getRuntime();
 		const action = await runtime.services.moderation.logAction({

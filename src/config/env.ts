@@ -61,8 +61,3 @@ export function getEnv(): Env {
 	cached ??= parseEnv();
 	return cached;
 }
-
-/** Test helper: forget the cached environment. */
-export function resetEnvCache(): void {
-	cached = null;
-}

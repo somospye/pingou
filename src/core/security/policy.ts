@@ -95,3 +95,7 @@ export function refusalMessage(verdict: PolicyVerdict): string {
 export const POLICY_CATEGORIES: readonly PolicyCategory[] = RULES.map(
 	(rule) => rule.category,
 ).filter((value, index, all) => all.indexOf(value) === index);
+
+export function isPolicyCategory(value: string): value is PolicyCategory {
+	return (POLICY_CATEGORIES as readonly string[]).includes(value);
+}

@@ -41,8 +41,7 @@ export default class BanCommand extends Command {
 
 		await ctx.deferReply(true);
 		if (!(await enforceLimit(ctx, "ban"))) return;
-		if (!(await validateTarget(ctx, usuario.id, false, "No puedes banearte a ti mismo.")).ok)
-			return;
+		if (!(await validateTarget(ctx, usuario.id, false, "No puedes banearte a ti mismo."))) return;
 
 		try {
 			await ctx.client.members.ban(guildId, usuario.id, { reason: razon });

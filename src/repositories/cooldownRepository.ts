@@ -1,4 +1,4 @@
-import { and, asc, eq, like, lt, lte } from "drizzle-orm";
+import { and, asc, eq, lte } from "drizzle-orm";
 import type { AppDatabase } from "@/database/client";
 import { cooldowns, rateLimitSlots } from "@/database/schema/core";
 
@@ -29,10 +29,6 @@ export class CooldownRepository {
 			.insert(cooldowns)
 			.values({ id, userId, key, expiresAt })
 			.onConflictDoUpdate({ target: cooldowns.id, set: { expiresAt } });
-	}
-
-	async delete(userId: string, key: string): Promise<void> {
-		await this.db.delete(cooldowns).where(eq(cooldowns.id, `${userId}:${key}`));
 	}
 
 	async deleteExpired(now: Date): Promise<void> {
@@ -76,25 +72,5 @@ export class CooldownRepository {
 
 	async deleteExpiredSlots(now: Date): Promise<void> {
 		await this.db.delete(rateLimitSlots).where(lte(rateLimitSlots.expiresAt, now));
-	}
-
-	async findByKeyPrefix(prefix: string): Promise<CooldownRow[]> {
-		return this.db
-			.select()
-			.from(cooldowns)
-			.where(like(cooldowns.key, `${prefix}%`));
-	}
-
-	async deleteById(id: string): Promise<void> {
-		await this.db.delete(cooldowns).where(eq(cooldowns.id, id));
-	}
-
-	async findById(id: string): Promise<CooldownRow | null> {
-		const [row] = await this.db.select().from(cooldowns).where(eq(cooldowns.id, id)).limit(1);
-		return row ?? null;
-	}
-
-	async deleteOlderThan(date: Date): Promise<void> {
-		await this.db.delete(cooldowns).where(lt(cooldowns.expiresAt, date));
 	}
 }

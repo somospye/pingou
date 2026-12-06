@@ -15,9 +15,13 @@ function normalize(text: string): string {
 		.trim();
 }
 
+const THANKS_PATTERN = new RegExp(
+	`\\b(?:${CONFIG.OTHER.THANKS_TERMS.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`,
+	"i",
+);
+
 function containsThanks(text: string): boolean {
-	const value = normalize(text);
-	return CONFIG.OTHER.THANKS_TERMS.some((term) => new RegExp(`\\b${term}\\b`).test(value));
+	return THANKS_PATTERN.test(normalize(text));
 }
 
 function mentionUsers(message: Message): MentionUser[] {
@@ -37,44 +41,9 @@ export async function handleThanks(message: Message, client: UsingClient): Promi
 	const guildId = message.guildId;
 	if (!guildId) return true;
 
-	const channel = await client.channels.fetch(message.channelId).catch(() => null);
-	if (!channel) return true;
-	const allowed =
-		channel.id === CONFIG.CHANNELS.CHAT_PROGRAMADORES ||
-		("parentId" in channel && channel.parentId === CONFIG.CATEGORIES.FORUMS) ||
-		("parentId" in channel && channel.parentId
-			? await client.channels
-					.fetch(channel.parentId)
-					.then((parent) => "parentId" in parent && parent.parentId === CONFIG.CATEGORIES.FORUMS)
-					.catch(() => false)
-			: false);
-	if (!allowed) return true;
+	if (!(await isAllowedChannel(client, message))) return true;
 
-	const explicitMentions = mentionUsers(message)
-		.filter((user) => !user.bot && user.id !== giverId)
-		.slice(0, 4);
-	const replyAuthor = message.referencedMessage?.author;
-	const replyReceiver =
-		replyAuthor && !replyAuthor.bot && replyAuthor.id !== giverId ? replyAuthor : null;
-
-	let receiverUsers: MentionUser[] = [];
-	if (explicitMentions.length > 0) {
-		receiverUsers = explicitMentions;
-	} else if (replyReceiver) {
-		receiverUsers = [{ id: replyReceiver.id, username: replyReceiver.username }];
-	} else {
-		const recent = await client.messages.list(message.channelId, { limit: 30 }).catch(() => []);
-		const seen = new Set<string>();
-		for (const item of recent) {
-			if (item.id === message.id) continue;
-			if (item.author.bot || item.author.id === giverId) continue;
-			if (item.referencedMessage?.author?.id !== giverId) continue;
-			if (seen.has(item.author.id)) continue;
-			seen.add(item.author.id);
-			receiverUsers.push({ id: item.author.id, username: item.author.username });
-			if (receiverUsers.length >= 4) break;
-		}
-	}
+	const receiverUsers = await resolveReceivers(message, client, giverId);
 	if (receiverUsers.length === 0) return true;
 
 	const messageUrl = `https://discord.com/channels/${guildId}/${message.channelId}/${message.id}`;
@@ -109,4 +78,42 @@ export async function handleThanks(message: Message, client: UsingClient): Promi
 	);
 
 	return true;
+}
+
+async function isAllowedChannel(client: UsingClient, message: Message): Promise<boolean> {
+	const channel = await client.channels.fetch(message.channelId).catch(() => null);
+	if (!channel) return false;
+	if (channel.id === CONFIG.CHANNELS.CHAT_PROGRAMADORES) return true;
+	if (!("parentId" in channel) || !channel.parentId) return false;
+	if (channel.parentId === CONFIG.CATEGORIES.FORUMS) return true;
+	const parent = await client.channels.fetch(channel.parentId).catch(() => null);
+	return Boolean(parent && "parentId" in parent && parent.parentId === CONFIG.CATEGORIES.FORUMS);
+}
+
+async function resolveReceivers(
+	message: Message,
+	client: UsingClient,
+	giverId: string,
+): Promise<MentionUser[]> {
+	const explicit = mentionUsers(message)
+		.filter((user) => !user.bot && user.id !== giverId)
+		.slice(0, 4);
+	if (explicit.length > 0) return explicit;
+
+	const replyAuthor = message.referencedMessage?.author;
+	if (replyAuthor && !replyAuthor.bot && replyAuthor.id !== giverId) {
+		return [{ id: replyAuthor.id, username: replyAuthor.username }];
+	}
+
+	const recent = await client.messages.list(message.channelId, { limit: 30 }).catch(() => []);
+	const receivers: MentionUser[] = [];
+	const seen = new Set<string>();
+	for (const item of recent) {
+		if (item.id === message.id || item.author.bot || item.author.id === giverId) continue;
+		if (item.referencedMessage?.author?.id !== giverId || seen.has(item.author.id)) continue;
+		seen.add(item.author.id);
+		receivers.push({ id: item.author.id, username: item.author.username });
+		if (receivers.length >= 4) break;
+	}
+	return receivers;
 }

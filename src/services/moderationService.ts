@@ -8,10 +8,12 @@ import type {
 	ModActionInput,
 	ModActionRow,
 	ModerationRepository,
+	TopModeratorRow,
 } from "@/repositories/moderationRepository";
 import type { ScheduleRow } from "@/repositories/schedulerRepository";
 import { getPeriodStart } from "@/utils/date";
-import { type TargetValidation, tierWeight, validateTarget } from "@/utils/moderation";
+import { parseJobPayload } from "@/utils/jobPayload";
+import { type TargetValidation, validateTarget } from "@/utils/moderation";
 import type { SchedulerService } from "./schedulerService";
 
 export interface ModerationAudit {
@@ -44,10 +46,6 @@ export class ModerationService {
 		if (roleIds.includes(CONFIG.ROLES.MODERATOR)) return "mod";
 		if (roleIds.includes(CONFIG.ROLES.HELPER)) return "helper";
 		return null;
-	}
-
-	weight(roleIds: readonly string[]): number {
-		return tierWeight(roleIds);
 	}
 
 	async checkLimit(
@@ -99,11 +97,7 @@ export class ModerationService {
 		return this.repo.getStatsByPeriod(guildId, getPeriodStart(period, this.clock.now()));
 	}
 
-	async getTopModerators(
-		guildId: string,
-		period: Period,
-		limit = 10,
-	): Promise<Awaited<ReturnType<ModerationRepository["getTopModerators"]>>> {
+	async getTopModerators(guildId: string, period: Period, limit = 10): Promise<TopModeratorRow[]> {
 		return this.repo.getTopModerators(guildId, getPeriodStart(period, this.clock.now()), limit);
 	}
 
@@ -121,34 +115,19 @@ export class ModerationService {
 	}
 
 	private async handleVoiceMuteExpire(job: ScheduleRow): Promise<void> {
-		const payload = this.parsePayload(job.payload);
-		if (!payload?.guildId) return;
+		const payload = parseJobPayload(job.payload);
+		if (!payload.guildId) return;
 		await this.discord
 			.setVoiceMute(payload.guildId, job.userId, false, "Mute expirado")
 			.catch((error) => this.logger.error({ error }, "failed to lift voice mute"));
 	}
 
 	private async handleRestrictExpire(job: ScheduleRow): Promise<void> {
-		const payload = this.parsePayload(job.payload);
-		if (!payload?.guildId || !payload.roleId) return;
+		const payload = parseJobPayload(job.payload);
+		if (!payload.guildId || !payload.roleId) return;
 		await this.discord
 			.removeRole(payload.guildId, job.userId, payload.roleId)
 			.catch((error) => this.logger.error({ error }, "failed to remove restriction role"));
-	}
-
-	private parsePayload(raw: string | null): { guildId?: string; roleId?: string } | null {
-		if (!raw) return null;
-		try {
-			const parsed: unknown = JSON.parse(raw);
-			if (typeof parsed !== "object" || parsed === null) return null;
-			const value = parsed as { guildId?: unknown; roleId?: unknown };
-			return {
-				guildId: typeof value.guildId === "string" ? value.guildId : undefined,
-				roleId: typeof value.roleId === "string" ? value.roleId : undefined,
-			};
-		} catch {
-			return null;
-		}
 	}
 
 	async cleanup(): Promise<void> {

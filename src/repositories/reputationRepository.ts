@@ -1,4 +1,4 @@
-import { and, desc, eq, like, lt, sql } from "drizzle-orm";
+import { desc, eq, like, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/database/client";
 import { users } from "@/database/schema/core";
 import { pendingRep, repHistory } from "@/database/schema/reputation";
@@ -39,12 +39,7 @@ export class ReputationRepository {
 		points: number,
 		reason: string,
 	): Promise<number> {
-		return this.addReputation(
-			receiverId,
-			giverId,
-			-Math.abs(points),
-			reason === "manual" ? "manual" : reason,
-		);
+		return this.addReputation(receiverId, giverId, -Math.abs(points), reason);
 	}
 
 	async getReputation(userId: string): Promise<number> {
@@ -80,20 +75,6 @@ export class ReputationRepository {
 		await this.db.delete(pendingRep).where(like(pendingRep.id, `${messageId}-%`));
 	}
 
-	async deletePendingOlderThan(date: Date): Promise<void> {
-		await this.db.delete(pendingRep).where(lt(pendingRep.createdAt, date));
-	}
-
-	async getTopNegativeRep(limit = 10): Promise<Array<{ userId: string; points: number }>> {
-		return this.db
-			.select({ userId: repHistory.userId, points: sql<number>`sum(${repHistory.points})` })
-			.from(repHistory)
-			.where(lt(repHistory.points, 0))
-			.groupBy(repHistory.userId)
-			.orderBy(desc(sql`sum(${repHistory.points})`))
-			.limit(limit);
-	}
-
 	async findHistory(
 		userId: string,
 		limit = 50,
@@ -105,7 +86,7 @@ export class ReputationRepository {
 				createdAt: repHistory.createdAt,
 			})
 			.from(repHistory)
-			.where(and(eq(repHistory.userId, userId)))
+			.where(eq(repHistory.userId, userId))
 			.orderBy(desc(repHistory.createdAt))
 			.limit(limit);
 	}

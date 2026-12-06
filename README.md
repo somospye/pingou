@@ -24,7 +24,7 @@
 - **TypeScript 7** en modo estricto.
 - **PostgreSQL 18** + **Drizzle ORM**.
 - **Zod 4** para validar entorno y planes de la IA.
-- **OpenAI SDK 7** contra NVIDIA NIM (compatible con OpenAI).
+- **Vercel AI SDK 7** (`ai` + `@ai-sdk/openai-compatible`) contra NVIDIA NIM.
 - **Pino 10** para logs estructurados.
 - **Biome 2** para lint y formato.
 - **Bun test** + **PGlite** para tests rápidos sin Docker.
@@ -118,7 +118,7 @@ Para cambios futuros, agregá una nueva entrada a `MIGRATIONS` con SQL aditivo y
 
 ## IA
 
-Pipeline: redacción de secretos → gate de política → planner JSON (Zod) → reglas de complejidad →
+Pipeline: redacción de secretos → gate de política → planner JSON validado con Zod → reglas de complejidad →
 investigación web (DDG Lite vía Jina, URLs validadas) → síntesis con fuentes delimitadas →
 post-proceso y memoria.
 
@@ -134,6 +134,8 @@ Guardrails:
 - **No perder el hilo**: historial por usuario+canal (10 turnos, 7 días), fuentes recientes,
   follow-ups, planner tolerante a JSON inválido, fallback entre modelos y respuestas de error
   claras. `/olvidar` borra todo.
+
+> El transporte usa AI SDK; los modelos se configuran por tier (`FAST`/`COMPLEX`/`VISION`) y la app no depende del SDK de un proveedor específico.
 
 > "Infalible" no existe: son defensas en capas. Los tests cubren los casos conocidos y el bot
 > degrada de forma segura cuando el proveedor falla.

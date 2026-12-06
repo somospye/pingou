@@ -42,13 +42,19 @@ async function bootstrap(): Promise<void> {
 	runtime.services.scheduler.start();
 
 	const cleanup = async (): Promise<void> => {
-		await Promise.allSettled([
+		const tasks = [
 			runtime.services.rateLimit.cleanup(logger),
 			runtime.services.moderation.cleanup(),
 			runtime.services.movePost.cleanupExpired(),
 			runtime.services.adGuard.cleanup(),
 			runtime.memory.cleanup(),
-		]);
+		];
+		const results = await Promise.allSettled(tasks);
+		for (const result of results) {
+			if (result.status === "rejected") {
+				logger.error({ error: result.reason }, "periodic cleanup failed");
+			}
+		}
 	};
 	await cleanup();
 	const cleanupTimer = setInterval(

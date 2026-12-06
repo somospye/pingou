@@ -1,11 +1,9 @@
 import { CONFIG } from "@/config";
-import type { Clock } from "@/core/clock";
 import type { Logger } from "@/core/logger";
 import type { DiscordApi } from "@/core/ports";
-import { CUSTOM_IDS } from "@/discord/customIds";
+import { bumpRow } from "@/discord/components";
 import { successEmbed } from "@/discord/embeds";
-import type { CommunityRepository } from "@/repositories/communityRepository";
-import type { ScheduleRow } from "@/repositories/schedulerRepository";
+import type { CommunityRepository, LastBump } from "@/repositories/communityRepository";
 import type { SchedulerService } from "./schedulerService";
 
 const COOLDOWN_MS = 2 * 60 * 60 * 1000;
@@ -17,19 +15,16 @@ export class BumpService {
 		private readonly repo: CommunityRepository,
 		private readonly scheduler: SchedulerService,
 		private readonly discord: DiscordApi,
-		private readonly clock: Clock,
 		private readonly logger: Logger,
 	) {
-		this.scheduler.register("bump_reminder", (job) => this.remind(job));
+		this.scheduler.register("bump_reminder", () => this.remind());
 	}
 
 	async addBump(userId: string): Promise<void> {
 		await this.repo.upsertBump(userId);
 	}
 
-	async getLastBump(
-		userId?: string,
-	): Promise<Awaited<ReturnType<CommunityRepository["findLastBump"]>>> {
+	async getLastBump(userId?: string): Promise<LastBump | null> {
 		return this.repo.findLastBump(userId);
 	}
 
@@ -69,26 +64,11 @@ export class BumpService {
 		await this.addBump(userId);
 		await this.scheduleReminder(userId);
 		await this.discord
-			.sendMessage(message.channelId, {
-				content: "",
-				components: [
-					{
-						type: 1,
-						components: [
-							{
-								type: 2,
-								style: 1,
-								custom_id: CUSTOM_IDS.bumpToggle,
-								label: "Recuérdame bumpear",
-							},
-						],
-					},
-				],
-			})
+			.sendMessage(message.channelId, { components: [bumpRow()] })
 			.catch((error) => this.logger.error({ error }, "failed to send bump button"));
 	}
 
-	private async remind(_job: ScheduleRow): Promise<void> {
+	private async remind(): Promise<void> {
 		if (!CONFIG.CHANNELS.BUMP) return;
 		const roleId = await this.ensureBumpRole().catch(() => null);
 		await this.discord
@@ -100,10 +80,5 @@ export class BumpService {
 				allowed_mentions: roleId ? { roles: [roleId] } : { parse: [] },
 			})
 			.catch((error) => this.logger.error({ error }, "failed to send bump reminder"));
-	}
-
-	/** Exposed for tests. */
-	now(): Date {
-		return this.clock.now();
 	}
 }

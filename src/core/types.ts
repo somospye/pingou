@@ -1,5 +1,3 @@
-export type Snowflake = string;
-
 export type ModActionType = "ban" | "kick" | "mute" | "warn" | "restrict";
 
 export type Period = "weekly" | "monthly" | "all";

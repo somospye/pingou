@@ -21,9 +21,6 @@ export const CUSTOM_IDS = {
 
 export type ThreadNoticeKind = "job" | "service" | "project";
 
-const SNOWFLAKE = /^\d{17,20}$/;
-const KEY = /^[a-f0-9]{8}$/;
-
 export function parseAiSources(customId: string): string | null {
 	const match = /^ai-sources:([a-f0-9]{8})$/.exec(customId);
 	return match?.[1] ?? null;
@@ -84,25 +81,4 @@ export function parseThreadReport(
 	const match = /^thread-report:(\d{17,20}):(\d{17,20})$/.exec(customId);
 	if (!match?.[1] || !match[2]) return null;
 	return { channelId: match[1], messageId: match[2] };
-}
-
-export function isValidCustomId(customId: string): boolean {
-	return (
-		parseAiSources(customId) !== null ||
-		parseAiForgetConfirm(customId) !== null ||
-		customId === CUSTOM_IDS.aiForgetCancel ||
-		customId === CUSTOM_IDS.bumpToggle ||
-		parseCaseButton(customId) !== null ||
-		parseJobButton(customId) !== null ||
-		customId === CUSTOM_IDS.jobModal ||
-		customId === CUSTOM_IDS.moveVote ||
-		/^rep-approve-\d+$/.test(customId) ||
-		customId === CUSTOM_IDS.repRejectAll ||
-		parseReport(customId) !== null ||
-		parseThreadClose(customId) !== null ||
-		customId === CUSTOM_IDS.threadCloseCancel ||
-		parseThreadReport(customId) !== null ||
-		SNOWFLAKE.test(customId) ||
-		KEY.test(customId)
-	);
 }

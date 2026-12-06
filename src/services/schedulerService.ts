@@ -79,9 +79,4 @@ export class SchedulerService {
 			this.running = false;
 		}
 	}
-
-	/** Kept for parity with the old startup path; jobs are persisted in DB. */
-	async recoverOnStartup(): Promise<void> {
-		this.start();
-	}
 }

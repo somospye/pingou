@@ -11,8 +11,6 @@ import { commandMention } from "@/utils/commandMention";
 
 const THINKING = "<:thonk:887124153445023765>";
 const COOLDOWN_KEY = "ai-mention";
-const COOLDOWN_SECONDS = 8;
-const SHORT_WAIT_MS = 4_000;
 const inProgress = new Set<string>();
 
 const FORGET_REQUEST = new RegExp(
@@ -37,7 +35,7 @@ export async function handleAiMention(message: Message, client: UsingClient): Pr
 
 	const current = await runtime.services.rateLimit.getCooldown(userId, COOLDOWN_KEY);
 	const remaining = current ? current.expiresAt.getTime() - runtime.clock.now().getTime() : 0;
-	if (remaining >= SHORT_WAIT_MS) {
+	if (remaining >= CONFIG.AI.SHORT_WAIT_MS) {
 		await message
 			.reply({
 				content: `${THINKING} Dejame pensar, espera **${Math.ceil(remaining / 1000)} segundos**`,
@@ -56,7 +54,7 @@ export async function handleAiMention(message: Message, client: UsingClient): Pr
 		const usedAi = await answerMention(message, client);
 		if (usedAi) {
 			await runtime.services.rateLimit
-				.setCooldown(userId, COOLDOWN_KEY, COOLDOWN_SECONDS)
+				.setCooldown(userId, COOLDOWN_KEY, CONFIG.AI.COOLDOWN_SECONDS)
 				.catch(() => {});
 		}
 	} catch (error) {

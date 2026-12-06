@@ -13,6 +13,16 @@ export interface ModActionInput {
 	extra?: string;
 }
 
+export interface TopModeratorRow {
+	moderatorId: string;
+	total: number;
+	bans: number;
+	kicks: number;
+	mutes: number;
+	warns: number;
+	restricts: number;
+}
+
 export interface ModActionRow {
 	id: number;
 	type: ModActionType;
@@ -107,25 +117,6 @@ export class ModerationRepository {
 		return row;
 	}
 
-	async incrementUsage(moderatorId: string, actionType: ModActionType): Promise<number> {
-		const id = `${moderatorId}:${actionType}`;
-		const now = new Date();
-		const resetsAt = new Date(now);
-		resetsAt.setUTCHours(23, 59, 59, 999);
-		const [row] = await this.db
-			.insert(modUsageLimits)
-			.values({ id, moderatorId, actionType, usageCount: 1, resetsAt })
-			.onConflictDoUpdate({
-				target: modUsageLimits.id,
-				set: {
-					usageCount: sql`CASE WHEN ${modUsageLimits.resetsAt} <= now() THEN 1 ELSE ${modUsageLimits.usageCount} + 1 END`,
-					resetsAt: sql`CASE WHEN ${modUsageLimits.resetsAt} <= now() THEN ${resetsAt} ELSE ${modUsageLimits.resetsAt} END`,
-				},
-			})
-			.returning({ usageCount: modUsageLimits.usageCount });
-		return row?.usageCount ?? 1;
-	}
-
 	async cleanupExpiredLimits(now: Date): Promise<void> {
 		await this.db.delete(modUsageLimits).where(lt(modUsageLimits.resetsAt, now));
 	}
@@ -143,21 +134,7 @@ export class ModerationRepository {
 		return rows as Array<{ type: ModActionType; total: number }>;
 	}
 
-	async getTopModerators(
-		guildId: string,
-		since: Date,
-		limit = 10,
-	): Promise<
-		Array<{
-			moderatorId: string;
-			total: number;
-			bans: number;
-			kicks: number;
-			mutes: number;
-			warns: number;
-			restricts: number;
-		}>
-	> {
+	async getTopModerators(guildId: string, since: Date, limit = 10): Promise<TopModeratorRow[]> {
 		return this.db
 			.select({
 				moderatorId: modActions.moderatorId,

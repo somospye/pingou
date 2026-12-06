@@ -37,9 +37,3 @@ export const aiRecentSources = pgTable("ai_recent_sources", {
 	sources: jsonb("sources").$type<AiSource[]>().notNull(),
 	expiresAt: timestamp("expires_at").notNull(),
 });
-
-export const aiConversationSummaries = pgTable("ai_conversation_summaries", {
-	conversationKey: varchar("conversation_key", { length: 140 }).primaryKey(),
-	summary: text("summary").notNull(),
-	updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});

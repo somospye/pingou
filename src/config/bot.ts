@@ -1,5 +1,4 @@
 import { config } from "seyfert";
-import { CONFIG } from "./constants";
 import { getEnv } from "./env";
 
 const BASE_INTENTS = [
@@ -42,5 +41,3 @@ export function botConfig() {
 		port: env.PORT,
 	});
 }
-
-export { CONFIG };

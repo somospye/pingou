@@ -35,17 +35,13 @@ describe("additional service coverage", () => {
 		await database.close();
 	});
 
-	test("cooldown repository auxiliary methods", async () => {
+	test("cooldown repository cleanup paths", async () => {
 		const repo = new CooldownRepository(database.db);
 		await repo.set("u", "k", new Date(Date.now() + 60_000));
-		expect(await repo.findById("u:k")).not.toBeNull();
-		expect(await repo.findByKeyPrefix("k")).toHaveLength(1);
-		await repo.deleteById("u:k");
-		expect(await repo.findById("u:k")).toBeNull();
-
+		expect(await repo.find("u", "k")).not.toBeNull();
 		await repo.set("expired", "k", new Date(Date.now() - 1));
 		await repo.deleteExpired(new Date());
-		expect(await repo.findById("expired:k")).toBeNull();
+		expect(await repo.find("expired", "k")).toBeNull();
 
 		await repo.claimSlot("slots", "k", 1, new Date(Date.now() - 1));
 		await repo.deleteExpiredSlots(new Date());
@@ -81,8 +77,6 @@ describe("additional service coverage", () => {
 			{ url: "https://a.dev", content: "texto" },
 		]);
 		expect((await runtime.memory.getRecentSources("memory-user"))[0]?.url).toBe("https://a.dev");
-		await runtime.memory.saveSummary("memory-user:channel", "resumen");
-		expect(await runtime.memory.getSummary("memory-user:channel")).toBe("resumen");
 		await runtime.memory.cleanup();
 	});
 
@@ -90,10 +84,6 @@ describe("additional service coverage", () => {
 		await runtime.services.invites.initGuild("empty-guild");
 		runtime.services.invites.cacheRemove("nope", "empty-guild");
 		expect(true).toBe(true);
-	});
-
-	test("voice restriction recovery is safe", async () => {
-		await runtime.services.voiceRestrict.recoverOnStartup();
 	});
 
 	test("wordCensor falls back to a plain message when the webhook fails", async () => {

@@ -14,7 +14,7 @@ export interface AttachmentLimits {
 	maxTotalBytes: number;
 }
 
-export const DEFAULT_ATTACHMENT_LIMITS: AttachmentLimits = {
+const DEFAULT_ATTACHMENT_LIMITS: AttachmentLimits = {
 	maxImageBytes: 5 * 1024 * 1024,
 	maxImages: 4,
 	maxTextBytes: 100_000,

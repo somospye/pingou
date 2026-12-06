@@ -448,8 +448,7 @@ describe("more handlers", () => {
 		expect(await runtime.repos.reputation.findPendingByMessageId("notif2")).toHaveLength(1);
 	});
 
-	test("voice recover and scheduler stop are safe", async () => {
-		await runtime.services.voiceRestrict.recoverOnStartup();
+	test("scheduler stop is safe", () => {
 		runtime.services.scheduler.stop();
 	});
 });

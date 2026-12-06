@@ -114,10 +114,7 @@ export const CONFIG = {
 		ATTACHMENTS: { MAX_TEXT_BYTES: 100_000, MAX_TEXT_CHARS: 8_000 },
 		MODELS: {
 			FAST: [
-				{
-					id: "nvidia/nemotron-3.5-lightning-30b-a3b",
-					extra: { chat_template_kwargs: { enable_thinking: false } },
-				},
+				{ id: "nvidia/nemotron-3.5-lightning-30b-a3b" },
 				{ id: "nvidia/nemotron-3.5-bolt-e4b" },
 			],
 			COMPLEX: [
@@ -144,8 +141,6 @@ export const CONFIG = {
 		] as ReadonlyArray<{ pattern: RegExp; score: number }>,
 	},
 } as const;
-
-export type AppConfig = typeof CONFIG;
 
 const SNOWFLAKE = /^\d{17,20}$/;
 const DISCORD_EMOJI = /^\d{17,20}$/;

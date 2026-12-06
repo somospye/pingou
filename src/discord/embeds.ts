@@ -697,5 +697,3 @@ export function topNegativeEmbed(data: {
 		.setDescription(description)
 		.setTimestamp();
 }
-
-export { COLORS, truncate };

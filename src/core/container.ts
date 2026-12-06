@@ -17,7 +17,7 @@ import { UsersRepository } from "@/repositories/usersRepository";
 import { AdGuardService } from "@/services/adGuardService";
 import { AiService } from "@/services/ai/aiService";
 import { AiMemoryService } from "@/services/ai/memoryService";
-import { OpenAiProvider } from "@/services/ai/provider";
+import { AiSdkProvider, type ModelConfig } from "@/services/ai/provider";
 import { BumpService } from "@/services/bumpService";
 import { CensorService } from "@/services/censorService";
 import { InviteService } from "@/services/inviteService";
@@ -81,6 +81,13 @@ export interface CreateRuntimeOptions {
 	logger?: Logger;
 }
 
+function resolveModels(
+	override: readonly string[] | undefined,
+	fallback: readonly ModelConfig[],
+): readonly ModelConfig[] {
+	return override && override.length > 0 ? override.map((id) => ({ id })) : fallback;
+}
+
 export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	const { env, database, discord } = options;
 	const logger = options.logger ?? createLogger(env);
@@ -99,17 +106,13 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 		ai: new AiRepository(db),
 	};
 
-	const provider = new OpenAiProvider({
+	const provider = new AiSdkProvider({
 		apiKey: env.AI_API_KEY,
 		baseUrl: env.AI_BASE_URL,
 		models: {
-			FAST: env.AI_MODEL_FAST ? env.AI_MODEL_FAST.map((id) => ({ id })) : CONFIG.AI.MODELS.FAST,
-			COMPLEX: env.AI_MODEL_COMPLEX
-				? env.AI_MODEL_COMPLEX.map((id) => ({ id }))
-				: CONFIG.AI.MODELS.COMPLEX,
-			VISION: env.AI_MODEL_VISION
-				? env.AI_MODEL_VISION.map((id) => ({ id }))
-				: CONFIG.AI.MODELS.VISION,
+			FAST: resolveModels(env.AI_MODEL_FAST, CONFIG.AI.MODELS.FAST),
+			COMPLEX: resolveModels(env.AI_MODEL_COMPLEX, CONFIG.AI.MODELS.COMPLEX),
+			VISION: resolveModels(env.AI_MODEL_VISION, CONFIG.AI.MODELS.VISION),
 		},
 		timeouts: CONFIG.AI.TIMEOUT_MS,
 		logger,
@@ -132,7 +135,7 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	const movePost = new MovePostService(repos.community, discord, clock, logger);
 	const report = new ReportService(discord, logger);
 	const voiceRestrict = new VoiceRestrictService(scheduler, discord, logger);
-	const bump = new BumpService(repos.community, scheduler, discord, clock, logger);
+	const bump = new BumpService(repos.community, scheduler, discord, logger);
 	const tempRole = new TempRoleService(scheduler, discord, logger);
 
 	return {

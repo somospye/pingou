@@ -38,7 +38,6 @@ describe("runtime services", () => {
 	test("moderation: tier limits and audit log", async () => {
 		const helper = [CONFIG.ROLES.HELPER];
 		expect(runtime.services.moderation.tier(helper)).toBe("helper");
-		expect(runtime.services.moderation.weight(helper)).toBe(1);
 
 		const allowed = await runtime.services.moderation.checkLimit("helper", helper, "ban");
 		expect(allowed.allowed).toBe(true);

@@ -45,8 +45,7 @@ export default class KickCommand extends Command {
 
 		await ctx.deferReply(true);
 		if (!(await enforceLimit(ctx, "kick"))) return;
-		if (!(await validateTarget(ctx, usuario.id, true, "No puedes expulsarte a ti mismo.")).ok)
-			return;
+		if (!(await validateTarget(ctx, usuario.id, true, "No puedes expulsarte a ti mismo."))) return;
 
 		try {
 			await ctx.client.members.kick(guildId, usuario.id, razon);

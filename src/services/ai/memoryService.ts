@@ -5,6 +5,7 @@ import type { AiSource, ChatTurn } from "@/core/types";
 import type { AiRepository } from "@/repositories/aiRepository";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SOURCE_KEY_TTL_MS = 60 * 60 * 1000;
 
 export class AiMemoryService {
 	constructor(
@@ -60,19 +61,11 @@ export class AiMemoryService {
 	}
 
 	async saveSources(key: string, urls: readonly string[]): Promise<void> {
-		const expiresAt = new Date(this.clock.now().getTime() + 60 * 60 * 1000);
+		const expiresAt = new Date(this.clock.now().getTime() + SOURCE_KEY_TTL_MS);
 		await this.repo.saveSources(key, urls, expiresAt);
 	}
 
 	async getSources(key: string): Promise<string[] | null> {
 		return this.repo.getSources(key, this.clock.now());
-	}
-
-	async getSummary(conversationKey: string): Promise<string | null> {
-		return this.repo.getSummary(conversationKey);
-	}
-
-	async saveSummary(conversationKey: string, summary: string): Promise<void> {
-		await this.repo.upsertSummary(conversationKey, summary);
 	}
 }
