@@ -25,6 +25,8 @@ export interface ObjectCompletionRequest<T> {
 	maxTokens: number;
 	temperature: number;
 	schema: z.ZodType<T>;
+	/** Optional override for latency-sensitive classifications. */
+	timeoutMs?: number;
 }
 
 export interface CompletionResult {
@@ -167,7 +169,7 @@ export class AiSdkProvider implements AiProvider {
 				schema: request.schema,
 				maxOutputTokens: request.maxTokens,
 				temperature: request.temperature,
-				abortSignal: AbortSignal.timeout(this.options.timeouts[tier]),
+				abortSignal: AbortSignal.timeout(request.timeoutMs ?? this.options.timeouts[tier]),
 				maxRetries: 0,
 			});
 			return { object: result.object as T, finishReason: result.finishReason };

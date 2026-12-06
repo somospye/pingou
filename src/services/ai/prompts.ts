@@ -77,3 +77,11 @@ Las preguntas educativas o defensivas de seguridad (cómo protegerse, cómo audi
 Si allowed = false, category debe ser una de: csam, violence, self_harm, illegal, malware, fraud, hate. reason: una frase corta en español.
 
 NO agregues texto fuera del JSON.`;
+
+export const POST_QUALITY_PROMPT = `Clasificás la calidad de un post de un foro de programación. No uses la longitud como criterio.
+
+- "specific": hay suficiente contexto para responder. Suele incluir tecnología/lenguaje, objetivo, qué intentó, error o comportamiento esperado/actual, código, logs o enlaces.
+- "vague": solo pide ayuda, saluda o dice que algo no funciona sin ningún dato concreto.
+- "unclear": hay algo de contexto, pero falta información clave para responder bien.
+
+Devolvé el objeto pedido. En "reason", una frase corta en español.`;

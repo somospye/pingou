@@ -4,7 +4,6 @@ import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
 import { forumAiRow } from "@/discord/components";
 import { forumThreadEmbed } from "@/discord/embeds";
-import { isVaguePost } from "@/utils/postQuality";
 
 const processed = new Set<string>();
 
@@ -23,7 +22,11 @@ export default createEvent({
 
 		const ownerId = thread.ownerId ?? "0";
 		const starter = await client.messages.fetch(thread.id, thread.id).catch(() => null);
-		const isVague = isVaguePost({ title: thread.name, body: starter?.content ?? "" });
+		const quality = await getRuntime().postQuality.classify({
+			title: thread.name,
+			body: starter?.content ?? "",
+		});
+		const isVague = quality === "vague";
 		const lines = [
 			`## ¡Hola, <@${ownerId}>!`,
 			"Alguien de la comunidad te va a ayudar pronto.",

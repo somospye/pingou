@@ -24,6 +24,7 @@ import { InviteService } from "@/services/inviteService";
 import { JobService } from "@/services/jobService";
 import { ModerationService } from "@/services/moderationService";
 import { MovePostService } from "@/services/movePostService";
+import { PostQualityService } from "@/services/postQualityService";
 import { RateLimitService } from "@/services/rateLimitService";
 import { ReportService } from "@/services/reportService";
 import { ReputationService } from "@/services/reputationService";
@@ -71,6 +72,7 @@ export interface Runtime {
 	ai: AiService;
 	memory: AiMemoryService;
 	research: ResearchService;
+	postQuality: PostQualityService;
 }
 
 export interface CreateRuntimeOptions {
@@ -119,6 +121,7 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	});
 
 	const research = new ResearchService(logger);
+	const postQuality = new PostQualityService(provider, logger);
 	const memory = new AiMemoryService(repos.ai, clock);
 	const ai = new AiService(provider, research, memory, logger, {
 		researchEnabled: env.FEATURE_RESEARCH,
@@ -163,6 +166,7 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 		ai,
 		memory,
 		research,
+		postQuality,
 	};
 }
 
