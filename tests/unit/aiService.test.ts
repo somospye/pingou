@@ -8,13 +8,17 @@ import type {
 	AiProvider,
 	CompletionRequest,
 	CompletionResult,
+	ObjectCompletionRequest,
+	ObjectCompletionResult,
 } from "@/services/ai/provider";
 import type { ResearchResult, ResearchService } from "@/services/researchService";
 
 class FakeProvider implements AiProvider {
 	readonly configured = true;
 	readonly calls: CompletionRequest[] = [];
+	readonly objectCalls: ObjectCompletionRequest<unknown>[] = [];
 	responses: Array<string | Error> = [];
+	objectResponses: Array<unknown | Error> = [];
 
 	async complete(_tier: ModelTier, request: CompletionRequest): Promise<CompletionResult> {
 		this.calls.push(request);
@@ -22,6 +26,17 @@ class FakeProvider implements AiProvider {
 		if (next === undefined) throw new Error("no fake response");
 		if (next instanceof Error) throw next;
 		return { text: next, model: "fake-model", finishReason: "stop" };
+	}
+
+	async completeObject<T>(
+		_tier: ModelTier,
+		request: ObjectCompletionRequest<T>,
+	): Promise<ObjectCompletionResult<T>> {
+		this.objectCalls.push(request as ObjectCompletionRequest<unknown>);
+		const next = this.objectResponses.shift();
+		if (next === undefined) throw new Error("no fake object response");
+		if (next instanceof Error) throw next;
+		return { object: next as T, model: "fake-model", finishReason: "stop" };
 	}
 }
 
@@ -94,15 +109,14 @@ function input(overrides: Partial<AiAskInput> = {}): AiAskInput {
 	};
 }
 
-const plan = (overrides: Record<string, unknown> = {}): string =>
-	JSON.stringify({
-		needsResearch: false,
-		complex: false,
-		queries: [],
-		answer: "respuesta corta",
-		policy: { allowed: true, category: null, reason: null },
-		...overrides,
-	});
+const plan = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+	needsResearch: false,
+	complex: false,
+	queries: [],
+	answer: "respuesta corta",
+	policy: { allowed: true, category: null, reason: null },
+	...overrides,
+});
 
 describe("AI pipeline", () => {
 	test("refuses illegal requests without calling the provider", async () => {
@@ -114,22 +128,24 @@ describe("AI pipeline", () => {
 
 	test("answers a simple question with planner + chat", async () => {
 		const { service, provider, memory } = build();
-		provider.responses = [plan(), "Un closure captura su entorno léxico."];
+		provider.objectResponses = [plan()];
+		provider.responses = ["Un closure captura su entorno léxico."];
 		const answer = await service.ask(input());
 		expect(answer.text).toContain("closure");
 		expect(answer.failed).toBe(false);
 		expect(answer.sources).toEqual([]);
-		expect(provider.calls).toHaveLength(2);
+		expect(provider.calls).toHaveLength(1);
+		expect(provider.objectCalls).toHaveLength(1);
 		expect(memory.recorded).toHaveLength(1);
 	});
 
 	test("researches and synthesizes when the planner asks", async () => {
 		const { service, provider, research } = build();
 		research.sources = [{ url: "https://docs.example.com/x", content: "documentación" }];
-		provider.responses = [
+		provider.objectResponses = [
 			plan({ needsResearch: true, queries: ["bun docs"], complex: true }),
-			"Bun es un runtime.",
 		];
+		provider.responses = ["Bun es un runtime."];
 		const answer = await service.ask(input({ question: "qué es bun" }));
 		expect(research.calls).toBe(1);
 		expect(answer.sources).toEqual(["https://docs.example.com/x"]);
@@ -138,7 +154,8 @@ describe("AI pipeline", () => {
 
 	test("falls back to the planner answer when the final call fails", async () => {
 		const { service, provider } = build();
-		provider.responses = [plan(), new Error("provider down")];
+		provider.objectResponses = [plan()];
+		provider.responses = [new Error("provider down")];
 		const answer = await service.ask(input());
 		expect(answer.failed).toBe(false);
 		expect(answer.text).toBe("respuesta corta");
@@ -146,37 +163,41 @@ describe("AI pipeline", () => {
 
 	test("never sends secrets to the provider", async () => {
 		const { service, provider } = build();
-		provider.responses = [plan(), "Listo."];
+		provider.objectResponses = [plan()];
+		provider.responses = ["Listo."];
 		const answer = await service.ask(
 			input({ question: "mi api key es sk-proj-abcdefghijklmnopqrstuvwxyz123456" }),
 		);
-		const serialized = JSON.stringify(provider.calls);
+		const serialized = JSON.stringify([provider.calls, provider.objectCalls]);
 		expect(serialized).not.toContain("sk-proj-");
 		expect(answer.redacted).toBe(true);
 		expect(answer.text).toContain("Oculté una clave");
 	});
 
-	test("handles invalid planner JSON with heuristics", async () => {
+	test("falls back to heuristics when structured planning fails", async () => {
 		const { service, provider } = build();
-		provider.responses = ["not json at all", "Respuesta directa."];
+		provider.objectResponses = [new Error("invalid planner output")];
+		provider.responses = ["Respuesta directa."];
 		const answer = await service.ask(input());
 		expect(answer.text).toBe("Respuesta directa.");
-		expect(provider.calls).toHaveLength(2);
+		expect(provider.objectCalls).toHaveLength(1);
+		expect(provider.calls).toHaveLength(1);
 	});
 
 	test("honors a planner policy refusal", async () => {
 		const { service, provider } = build();
-		provider.responses = [
+		provider.objectResponses = [
 			plan({ policy: { allowed: false, category: "malware", reason: "malware" } }),
 		];
 		const answer = await service.ask(input({ question: "ayúdame con un proyecto" }));
 		expect(answer.refused).toBe(true);
-		expect(provider.calls).toHaveLength(1);
+		expect(provider.calls).toHaveLength(0);
 	});
 
 	test("disables research when the caller did not claim a slot", async () => {
 		const { service, provider, research } = build();
-		provider.responses = [plan(), "Sin buscar."];
+		provider.objectResponses = [plan()];
+		provider.responses = ["Sin buscar."];
 		await service.ask(input({ researchAllowed: false, question: "qué es bun" }));
 		expect(research.calls).toBe(0);
 	});
@@ -189,10 +210,8 @@ describe("AI pipeline", () => {
 		];
 		memory.recent = [{ url: "https://old.example.com", content: "viejo" }];
 		research.sources = [{ url: "https://new.example.com", content: "nuevo" }];
-		provider.responses = [
-			plan({ needsResearch: true, queries: ["bun news"] }),
-			"Respuesta con fuentes.",
-		];
+		provider.objectResponses = [plan({ needsResearch: true, queries: ["bun news"] })];
+		provider.responses = ["Respuesta con fuentes."];
 		const answer = await service.ask(
 			input({
 				question: "y qué cambió?",

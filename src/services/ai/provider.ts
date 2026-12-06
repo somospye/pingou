@@ -1,5 +1,6 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { generateText, type LanguageModel, type ModelMessage } from "ai";
+import { generateObject, generateText, type LanguageModel, type ModelMessage } from "ai";
+import type { z } from "zod";
 import { ProviderError } from "@/core/errors";
 import type { Logger } from "@/core/logger";
 import type { ModelTier } from "@/core/types";
@@ -17,7 +18,13 @@ export interface CompletionRequest {
 	messages: AiMessage[];
 	maxTokens: number;
 	temperature: number;
-	json?: boolean;
+}
+
+export interface ObjectCompletionRequest<T> {
+	messages: AiMessage[];
+	maxTokens: number;
+	temperature: number;
+	schema: z.ZodType<T>;
 }
 
 export interface CompletionResult {
@@ -26,9 +33,19 @@ export interface CompletionResult {
 	finishReason: string | null;
 }
 
+export interface ObjectCompletionResult<T> {
+	object: T;
+	model: string;
+	finishReason: string | null;
+}
+
 export interface AiProvider {
 	readonly configured: boolean;
 	complete(tier: ModelTier, request: CompletionRequest): Promise<CompletionResult>;
+	completeObject<T>(
+		tier: ModelTier,
+		request: ObjectCompletionRequest<T>,
+	): Promise<ObjectCompletionResult<T>>;
 }
 
 export interface ModelConfig {
@@ -50,7 +67,6 @@ export interface GenerateOptions {
 	messages: ModelMessage[];
 	maxOutputTokens: number;
 	temperature: number;
-	responseFormat?: { type: "text" } | { type: "json" };
 	abortSignal: AbortSignal;
 	maxRetries: number;
 }
@@ -60,7 +76,23 @@ export interface GenerateResult {
 	finishReason: string;
 }
 
+export interface GenerateObjectOptions {
+	model: LanguageModel;
+	messages: ModelMessage[];
+	schema: z.ZodType;
+	maxOutputTokens: number;
+	temperature: number;
+	abortSignal: AbortSignal;
+	maxRetries: number;
+}
+
+export interface GenerateObjectResult {
+	object: unknown;
+	finishReason: string;
+}
+
 export type GenerateFn = (options: GenerateOptions) => Promise<GenerateResult>;
+export type GenerateObjectFn = (options: GenerateObjectOptions) => Promise<GenerateObjectResult>;
 
 interface BreakerState {
 	failures: number;
@@ -72,10 +104,15 @@ const defaultGenerate: GenerateFn = async (options) => {
 	return { text: result.text, finishReason: result.finishReason };
 };
 
+const defaultGenerateObject: GenerateObjectFn = async (options) => {
+	const result = await generateObject(options);
+	return { object: result.object, finishReason: result.finishReason };
+};
+
 /**
- * AI SDK provider for OpenAI-compatible endpoints (NVIDIA NIM). Keeps the
- * model fallback chain and circuit breaker outside the SDK so the rest of the
- * app does not depend on a specific transport.
+ * AI SDK provider for OpenAI-compatible endpoints (NVIDIA NIM). Model
+ * fallback and the circuit breaker stay here so the application never depends
+ * on a single transport or provider.
  */
 export class AiSdkProvider implements AiProvider {
 	readonly configured: boolean;
@@ -87,6 +124,7 @@ export class AiSdkProvider implements AiProvider {
 	constructor(
 		private readonly options: AiSdkProviderOptions,
 		private readonly generate: GenerateFn = defaultGenerate,
+		private readonly generateObject: GenerateObjectFn = defaultGenerateObject,
 	) {
 		this.configured = Boolean(options.apiKey);
 		this.provider = options.apiKey
@@ -101,54 +139,78 @@ export class AiSdkProvider implements AiProvider {
 	}
 
 	async complete(tier: ModelTier, request: CompletionRequest): Promise<CompletionResult> {
+		const { value, model } = await this.runModels(tier, async (config, languageModel) => {
+			const result = await this.generate({
+				model: languageModel,
+				messages: toModelMessages(request.messages),
+				maxOutputTokens: request.maxTokens,
+				temperature: request.temperature,
+				abortSignal: AbortSignal.timeout(this.options.timeouts[tier]),
+				maxRetries: 0,
+			});
+			if (result.finishReason === "length") {
+				this.options.logger.warn({ model: config.id, tier }, "model hit max tokens");
+			}
+			return result.text.trim() ? result : null;
+		});
+		return { text: value.text.trim(), model, finishReason: value.finishReason };
+	}
+
+	async completeObject<T>(
+		tier: ModelTier,
+		request: ObjectCompletionRequest<T>,
+	): Promise<ObjectCompletionResult<T>> {
+		const { value, model } = await this.runModels(tier, async (_config, languageModel) => {
+			const result = await this.generateObject({
+				model: languageModel,
+				messages: toModelMessages(request.messages),
+				schema: request.schema,
+				maxOutputTokens: request.maxTokens,
+				temperature: request.temperature,
+				abortSignal: AbortSignal.timeout(this.options.timeouts[tier]),
+				maxRetries: 0,
+			});
+			return { object: result.object as T, finishReason: result.finishReason };
+		});
+		return { object: value.object, model, finishReason: value.finishReason };
+	}
+
+	private async runModels<T>(
+		tier: ModelTier,
+		attempt: (config: ModelConfig, model: LanguageModel) => Promise<T | null>,
+	): Promise<{ value: T; model: string }> {
 		if (!this.provider) {
 			throw new ProviderError("AI_API_KEY is not configured", { retryable: false });
 		}
 
 		let lastError: unknown = new ProviderError(`No models configured for ${tier}`);
 
-		for (const modelConfig of this.options.models[tier]) {
-			if (this.isOpen(modelConfig.id)) {
-				lastError = new ProviderError(`${modelConfig.id} is cooling down`);
+		for (const config of this.options.models[tier]) {
+			if (this.isOpen(config.id)) {
+				lastError = new ProviderError(`${config.id} is cooling down`);
 				continue;
 			}
 
 			const startedAt = Date.now();
 			try {
-				const result = await this.generate({
-					model: this.provider.chatModel(modelConfig.id),
-					messages: toModelMessages(request.messages),
-					maxOutputTokens: request.maxTokens,
-					temperature: request.temperature,
-					responseFormat: request.json ? { type: "json" } : undefined,
-					abortSignal: AbortSignal.timeout(this.options.timeouts[tier]),
-					maxRetries: 0,
-				});
-
-				const text = result.text.trim();
-				if (result.finishReason === "length") {
-					this.options.logger.warn({ model: modelConfig.id, tier }, "model hit max tokens");
-				}
-				if (!text) {
-					this.recordFailure(modelConfig.id);
-					lastError = new ProviderError(`${modelConfig.id} returned an empty response`);
+				const value = await attempt(config, this.provider.chatModel(config.id));
+				if (value === null) {
+					this.recordFailure(config.id);
+					lastError = new ProviderError(`${config.id} returned an empty response`);
 					continue;
 				}
 
-				this.recordSuccess(modelConfig.id);
+				this.recordSuccess(config.id);
 				this.options.logger.info(
-					{ model: modelConfig.id, tier, ms: Date.now() - startedAt },
+					{ model: config.id, tier, ms: Date.now() - startedAt },
 					"model responded",
 				);
-				return { text, model: modelConfig.id, finishReason: result.finishReason };
+				return { value, model: config.id };
 			} catch (error) {
-				this.recordFailure(modelConfig.id);
+				this.recordFailure(config.id);
 				lastError = error;
 				const status = statusOf(error);
-				this.options.logger.warn(
-					{ model: modelConfig.id, tier, status },
-					"model failed, trying next",
-				);
+				this.options.logger.warn({ model: config.id, tier, status }, "model failed, trying next");
 			}
 		}
 

@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { z } from "zod";
 import { silentLogger } from "@/core/logger";
-import { AiSdkProvider, type GenerateFn, type GenerateOptions } from "@/services/ai/provider";
+import {
+	AiSdkProvider,
+	type GenerateFn,
+	type GenerateObjectFn,
+	type GenerateOptions,
+} from "@/services/ai/provider";
 
 const options = {
 	apiKey: "test",
@@ -37,11 +43,11 @@ describe("AI SDK provider", () => {
 		expect(calls).toEqual(["fast-1", "fast-2"]);
 	});
 
-	test("passes the JSON response format and text messages", async () => {
+	test("passes messages and generation settings", async () => {
 		let captured: GenerateOptions | undefined;
 		const provider = new AiSdkProvider(options, async (request) => {
 			captured = request;
-			return { text: "{}", finishReason: "stop" };
+			return { text: "ok", finishReason: "stop" };
 		});
 		await provider.complete("FAST", {
 			messages: [
@@ -50,9 +56,7 @@ describe("AI SDK provider", () => {
 			],
 			maxTokens: 10,
 			temperature: 0.2,
-			json: true,
 		});
-		expect(captured?.responseFormat).toEqual({ type: "json" });
 		expect(captured?.maxOutputTokens).toBe(10);
 		expect(captured?.temperature).toBe(0.2);
 		expect(captured?.messages).toEqual([
@@ -122,6 +126,52 @@ describe("AI SDK provider", () => {
 			).rejects.toThrow();
 		}
 		expect(calls).toBe(2);
+	});
+
+	test("returns validated structured objects", async () => {
+		let captured: Parameters<GenerateObjectFn>[0] | undefined;
+		const generateObject: GenerateObjectFn = async (request) => {
+			captured = request;
+			return { object: { needsResearch: false }, finishReason: "stop" };
+		};
+		const provider = new AiSdkProvider(
+			options,
+			async () => ({ text: "", finishReason: "stop" }),
+			generateObject,
+		);
+		const result = await provider.completeObject("FAST", {
+			messages: [{ role: "user", content: "planificá" }],
+			schema: z.object({ needsResearch: z.boolean() }),
+			maxTokens: 10,
+			temperature: 0,
+		});
+		expect(result.object).toEqual({ needsResearch: false });
+		expect(result.model).toBe("fast-1");
+		expect(captured?.maxOutputTokens).toBe(10);
+		expect(captured?.abortSignal).toBeInstanceOf(AbortSignal);
+	});
+
+	test("falls back to the next model for structured output", async () => {
+		const seen: string[] = [];
+		const generateObject: GenerateObjectFn = async (request) => {
+			const id = modelId(request as unknown as GenerateOptions);
+			seen.push(id);
+			if (id === "fast-1") throw new Error("bad schema");
+			return { object: { ok: true }, finishReason: "stop" };
+		};
+		const provider = new AiSdkProvider(
+			options,
+			async () => ({ text: "", finishReason: "stop" }),
+			generateObject,
+		);
+		const result = await provider.completeObject("FAST", {
+			messages: [{ role: "user", content: "planificá" }],
+			schema: z.object({ ok: z.boolean() }),
+			maxTokens: 10,
+			temperature: 0,
+		});
+		expect(result.model).toBe("fast-2");
+		expect(seen).toEqual(["fast-1", "fast-2"]);
 	});
 
 	test("is unconfigured without a key", async () => {

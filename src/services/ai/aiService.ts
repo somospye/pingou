@@ -205,10 +205,10 @@ export class AiService {
 	private async plan(question: string, context: Context): Promise<Plan> {
 		if (!this.provider.configured) return this.heuristicPlan(question);
 		try {
-			const result = await this.provider.complete("FAST", {
+			const { object } = await this.provider.completeObject("FAST", {
 				maxTokens: 900,
 				temperature: 0.5,
-				json: true,
+				schema: plannerSchema,
 				messages: [
 					{ role: "system", content: `${buildSystemPrompt()}\n${PLANNER_PROMPT}` },
 					{
@@ -217,29 +217,19 @@ export class AiService {
 					},
 				],
 			});
-			const validation = plannerSchema.safeParse(parseLooseJson(result.text));
-			if (!validation.success) {
-				this.logger.warn(
-					{ issues: validation.error.issues.length },
-					"planner returned invalid JSON",
-				);
-				return this.heuristicPlan(question);
-			}
-
-			const data = validation.data;
 			const category =
-				data.policy.category && isPolicyCategory(data.policy.category)
-					? data.policy.category
+				object.policy.category && isPolicyCategory(object.policy.category)
+					? object.policy.category
 					: null;
 			return {
-				needsResearch: data.needsResearch && data.queries.length > 0,
-				complex: data.complex,
-				queries: data.queries
+				needsResearch: object.needsResearch && object.queries.length > 0,
+				complex: object.complex,
+				queries: object.queries
 					.map((query) => query.trim())
 					.filter((query) => query.length > 3)
 					.slice(0, 3),
-				answer: data.answer.trim(),
-				policy: { allowed: data.policy.allowed, category, reason: data.policy.reason },
+				answer: object.answer.trim(),
+				policy: { allowed: object.policy.allowed, category, reason: object.policy.reason },
 			};
 		} catch (error) {
 			this.logger.warn({ error }, "planner failed, using heuristics");
@@ -441,26 +431,6 @@ function hasAttachments(
 
 function lastUserTurn(history: ChatTurn[]): ChatTurn | undefined {
 	return history.filter((turn) => turn.role === "user").at(-1);
-}
-
-function parseLooseJson(raw: string): unknown {
-	const cleaned = raw
-		.trim()
-		.replace(/^```(?:json)?\s*/i, "")
-		.replace(/\s*```$/i, "")
-		.trim();
-	try {
-		return JSON.parse(cleaned);
-	} catch {
-		const start = cleaned.indexOf("{");
-		const end = cleaned.lastIndexOf("}");
-		if (start === -1 || end <= start) return null;
-		try {
-			return JSON.parse(cleaned.slice(start, end + 1));
-		} catch {
-			return null;
-		}
-	}
 }
 
 function contextAsText(context: Context): string {
