@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import AIReplyButton from "@/components/aiReply";
 import AISourceButton from "@/components/aiSourceButton";
 import BumpRoleButton from "@/components/bumpRoleButton";
 import JobModal from "@/components/jobModal";
@@ -153,6 +154,28 @@ describe("components smoke", () => {
 		);
 		await new ThreadReportButton().run(ctx);
 		expect(opened).toBe(true);
+	});
+
+	test("aiReplyButton disables itself and posts the AI answer", async () => {
+		const originalAsk = runtime.ai.ask;
+		runtime.ai.ask = (async () => ({
+			text: "Respuesta desde el foro",
+			sources: [],
+			refused: false,
+			failed: false,
+			redacted: false,
+			tier: "FAST" as const,
+		})) as typeof runtime.ai.ask;
+		const client = new FakeClient();
+		const { ctx, calls } = componentContext(
+			CUSTOM_IDS.aiForumReply,
+			{ client: client.asClient(), channelId: "thread" },
+			client,
+		);
+		await new AIReplyButton().run(ctx);
+		expect(calls.updates.length).toBe(1);
+		expect(JSON.stringify(client.calls.messages)).toContain("Respuesta desde el foro");
+		runtime.ai.ask = originalAsk;
 	});
 
 	test("unknown or malformed custom ids are not handled", async () => {

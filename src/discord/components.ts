@@ -43,6 +43,17 @@ export function bumpRow(): ActionRow<Button> {
 	);
 }
 
+export function forumAiRow(disabled = false): ActionRow<Button> {
+	return new ActionRow<Button>().addComponents(
+		new Button()
+			.setCustomId(CUSTOM_IDS.aiForumReply)
+			.setLabel("Responder con IA")
+			.setEmoji("🤖")
+			.setStyle(ButtonStyle.Primary)
+			.setDisabled(disabled),
+	);
+}
+
 export function moveVoteRow(votes: number, required: number): ActionRow<Button> {
 	return new ActionRow<Button>().addComponents(
 		new Button()

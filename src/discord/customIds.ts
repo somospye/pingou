@@ -1,5 +1,6 @@
 export const CUSTOM_IDS = {
 	aiSources: (key: string) => `ai-sources:${key}`,
+	aiForumReply: "foro-respuesta-ia",
 	aiForgetConfirm: (userId: string) => `ai-forget-ok:${userId}`,
 	aiForgetCancel: "ai-forget-no",
 	bumpToggle: "bump-role-toggle",

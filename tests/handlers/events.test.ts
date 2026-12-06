@@ -4,6 +4,7 @@ import { parseEnv } from "@/config/env";
 import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
+import { CUSTOM_IDS } from "@/discord/customIds";
 import guildCreate from "@/events/guildCreate";
 import guildMemberAdd from "@/events/guildMemberAdd";
 import guildMemberRemove from "@/events/guildMemberRemove";
@@ -187,6 +188,7 @@ describe("events smoke", () => {
 		expect(
 			client.calls.messages.some((entry) => (entry as { kind?: string }).kind === "send"),
 		).toBe(true);
+		expect(JSON.stringify(client.calls.messages)).toContain(CUSTOM_IDS.aiForumReply);
 	});
 
 	test("reaction events ignore unrelated emojis", async () => {
