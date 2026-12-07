@@ -28,6 +28,9 @@
 			"style": {
 				"useImportType": "error",
 				"noNonNullAssertion": "error"
+			},
+			"complexity": {
+				"useLiteralKeys": "off"
 			}
 		}
 	},

@@ -17,7 +17,7 @@ export default createEvent({
 		if (!(thread as { newlyCreated?: true }).newlyCreated) return;
 		if (!thread.parentId) return;
 		const forum = await client.channels.fetch(thread.parentId).catch(() => null);
-		if (!forum || !forum.isForum()) return;
+		if (!forum?.isForum()) return;
 		if (forum.parentId !== CONFIG.CATEGORIES.FORUMS) return;
 
 		const ownerId = thread.ownerId ?? "0";

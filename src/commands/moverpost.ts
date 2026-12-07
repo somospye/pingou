@@ -42,14 +42,14 @@ export default class MovePostCommand extends Command {
 		const runtime = getRuntime();
 
 		const thread = await ctx.client.channels.fetch(ctx.channelId).catch(() => null);
-		if (!thread || !thread.isThread()) {
+		if (!thread?.isThread()) {
 			return ctx.write({
 				embeds: [errorEmbed("Error", "Este comando solo puede usarse dentro de un post de foro.")],
 				flags: MessageFlags.Ephemeral,
 			});
 		}
 		const parent = await ctx.client.channels.fetch(thread.parentId).catch(() => null);
-		if (!parent || !parent.isForum()) {
+		if (!parent?.isForum()) {
 			return ctx.write({
 				embeds: [errorEmbed("Error", "Este comando solo puede usarse dentro de un post de foro.")],
 				flags: MessageFlags.Ephemeral,

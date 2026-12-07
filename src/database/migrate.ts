@@ -45,26 +45,3 @@ export async function runMigrations(query: QueryFn, logger?: Logger): Promise<Mi
 
 	return { applied, skipped };
 }
-
-if (import.meta.main) {
-	const { createDatabase } = await import("./client");
-	const { createLogger } = await import("@/core/logger");
-
-	const postgresUrl = process.env["POSTGRES_URL"];
-	if (!postgresUrl) throw new Error("Missing env variable: POSTGRES_URL");
-	const logger = createLogger({
-		NODE_ENV: process.env["NODE_ENV"] === "production" ? "production" : "development",
-		LOG_LEVEL: "info",
-	});
-	const database = createDatabase(postgresUrl);
-	try {
-		await database.ping();
-		const result = await runMigrations(async <T>(sql: string, params?: readonly unknown[]) => {
-			const response = await database.pool.query(sql, params ? [...params] : undefined);
-			return response.rows as T[];
-		}, logger);
-		logger.info(result, "migrations finished");
-	} finally {
-		await database.close();
-	}
-}

@@ -21,6 +21,7 @@ export class FakeDiscord implements DiscordApi {
 		roleId: string;
 		action: "add" | "remove";
 	}> = [];
+	readonly voiceMutes: Array<{ guildId: string; userId: string; muted: boolean }> = [];
 	members = new Map<string, MemberInfo>();
 	invites = new Map<string, InviteInfo[]>();
 	channels = new Map<string, ChannelInfo>();
@@ -59,7 +60,9 @@ export class FakeDiscord implements DiscordApi {
 		this.roles.push({ guildId, userId, roleId, action: "remove" });
 	}
 
-	async setVoiceMute(): Promise<void> {}
+	async setVoiceMute(guildId: string, userId: string, muted: boolean): Promise<void> {
+		this.voiceMutes.push({ guildId, userId, muted });
+	}
 
 	async fetchGuildName(guildId: string): Promise<string> {
 		return this.guildNames.get(guildId) ?? "Test Guild";

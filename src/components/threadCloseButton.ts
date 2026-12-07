@@ -36,7 +36,7 @@ export default class ThreadCloseButton extends ComponentCommand {
 		}
 
 		const thread = await ctx.client.channels.fetch(ctx.channelId).catch(() => null);
-		if (!thread || !thread.isThread()) {
+		if (!thread?.isThread()) {
 			return fail("Este canal no es un hilo");
 		}
 		if (thread.name.startsWith(CLOSED_PREFIX)) {

@@ -15,7 +15,9 @@ export async function enforceLimit(
 	if (check.allowed) return true;
 	await ctx.editOrReply({
 		embeds: [
-			check.limit === 0 ? noPermissionsEmbed() : rateLimitEmbed(actionType, check.limit ?? 0),
+			check.reason === "no-permission"
+				? noPermissionsEmbed()
+				: rateLimitEmbed(actionType, check.limit ?? 0),
 		],
 		flags: MessageFlags.Ephemeral,
 	});

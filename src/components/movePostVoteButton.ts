@@ -26,7 +26,7 @@ export default class MovePostVoteButton extends ComponentCommand {
 		}
 
 		const thread = await ctx.client.channels.fetch(threadId).catch(() => null);
-		if (!thread || !thread.isThread()) {
+		if (!thread?.isThread()) {
 			await runtime.services.movePost.deletePending(threadId);
 			return ctx.write({
 				embeds: [errorEmbed("Error", "Este canal no es un post de foro.")],

@@ -134,7 +134,7 @@ describe("Discord handlers", () => {
 		});
 		await new CasePagination().run(ctx);
 		const update = calls.updates[0];
-		const embeds = update?.["embeds"] as
+		const embeds = update?.embeds as
 			| Array<{ toJSON(): { footer?: { text?: string } } }>
 			| undefined;
 		const embed = embeds?.[0];

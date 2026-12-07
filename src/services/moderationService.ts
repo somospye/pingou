@@ -16,6 +16,10 @@ import { parseJobPayload } from "@/utils/jobPayload";
 import { type TargetValidation, validateTarget } from "@/utils/moderation";
 import type { SchedulerService } from "./schedulerService";
 
+export type LimitCheck =
+	| { allowed: true; remaining?: number; limit?: number }
+	| { allowed: false; reason: "no-permission" | "limit"; remaining?: number; limit?: number };
+
 export interface ModerationAudit {
 	caseId: number;
 	type: ModActionType;
@@ -52,15 +56,15 @@ export class ModerationService {
 		moderatorId: string,
 		roleIds: readonly string[],
 		actionType: ModActionType,
-	): Promise<{ allowed: boolean; remaining?: number; limit?: number }> {
+	): Promise<LimitCheck> {
 		const tier = this.tier(roleIds);
-		if (!tier) return { allowed: false };
+		if (!tier) return { allowed: false, reason: "no-permission" };
 		const limit = CONFIG.ROLE_LIMITS[tier][actionType];
 		if (limit === -1) return { allowed: true };
-		if (limit === 0) return { allowed: false, remaining: 0, limit: 0 };
+		if (limit === 0) return { allowed: false, reason: "no-permission", limit: 0 };
 		const usage = await this.repo.getUsage(moderatorId, actionType);
 		const current = usage?.usageCount ?? 0;
-		if (current >= limit) return { allowed: false, remaining: 0, limit };
+		if (current >= limit) return { allowed: false, reason: "limit", remaining: 0, limit };
 		return { allowed: true, remaining: limit - current, limit };
 	}
 

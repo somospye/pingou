@@ -1,6 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Glob } from "bun";
+import { CUSTOM_IDS } from "@/discord/customIds";
+
+const USER = "123456789012345678";
+const CHANNEL = "987654321098765432";
+
+/** The custom id each component must accept, keyed by file name. */
+const COMPONENT_IDS: Record<string, string> = {
+	aiForgetButton: CUSTOM_IDS.aiForgetConfirm(USER),
+	aiReply: CUSTOM_IDS.aiForumReply,
+	aiSourceButton: CUSTOM_IDS.aiSources("abcdef12"),
+	bumpRoleButton: CUSTOM_IDS.bumpToggle,
+	casePagination: CUSTOM_IDS.caseNext(USER, 2),
+	jobButtons: CUSTOM_IDS.jobApprove(USER),
+	jobModal: CUSTOM_IDS.jobModal,
+	movePostVoteButton: CUSTOM_IDS.moveVote,
+	repButtons: CUSTOM_IDS.repApprove(0),
+	reportModal: CUSTOM_IDS.reportMessage(CHANNEL, USER),
+	threadCloseButton: CUSTOM_IDS.threadCloseConfirm("job", USER),
+	threadReportButton: CUSTOM_IDS.threadReport(CHANNEL, USER),
+};
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -17,10 +37,15 @@ async function importAll(pattern: string, skip: string[] = []): Promise<string[]
 }
 
 describe("architecture", () => {
-	test("every source module imports without side effects", async () => {
-		const files = await importAll("src/**/*.ts", ["src/index.ts"]);
-		expect(files.length).toBeGreaterThan(60);
-	});
+	// Importing every module is slow once coverage instrumentation is on.
+	test(
+		"every source module imports without side effects",
+		async () => {
+			const files = await importAll("src/**/*.ts", ["src/index.ts"]);
+			expect(files.length).toBeGreaterThan(60);
+		},
+		{ timeout: 30_000 },
+	);
 
 	test("every command declares a unique name and metadata", async () => {
 		const glob = new Glob("src/commands/**/*.ts");
@@ -46,21 +71,32 @@ describe("architecture", () => {
 		expect(names.size).toBeGreaterThanOrEqual(21);
 	});
 
-	test("every component declares a filter and a button/modal type", async () => {
+	test("every component routes its own custom id and ignores strangers", async () => {
 		const glob = new Glob("src/components/**/*.ts");
-		let count = 0;
+		const seen = new Set<string>();
 		for await (const relative of glob.scan({ cwd: ROOT })) {
-			const module = (await import(join(ROOT, relative))) as {
-				default?: new () => { componentType?: string; filter?: unknown };
+			const normalized = relative.replaceAll("\\", "/");
+			const name = normalized.slice(normalized.lastIndexOf("/") + 1).replace(".ts", "");
+			const module = (await import(join(ROOT, normalized))) as {
+				default?: new () => {
+					componentType?: string;
+					filter?: (ctx: { customId: string }) => boolean;
+				};
 			};
 			const Instance = module.default;
-			expect(Instance).toBeDefined();
+			expect(Instance, `${normalized} has no default export`).toBeDefined();
 			if (!Instance) continue;
 			const instance = new Instance();
 			expect(["Button", undefined]).toContain(instance.componentType);
-			expect(typeof instance.filter).toBe("function");
-			count += 1;
+			expect(typeof instance.filter, `${normalized} has no filter`).toBe("function");
+
+			const customId = COMPONENT_IDS[name];
+			expect(customId, `${name} is missing from COMPONENT_IDS`).toBeDefined();
+			if (!customId || !instance.filter) continue;
+			expect(instance.filter({ customId }), `${name} rejects its own id`).toBe(true);
+			expect(instance.filter({ customId: "no-such-id" }), `${name} accepts a stranger`).toBe(false);
+			seen.add(name);
 		}
-		expect(count).toBeGreaterThanOrEqual(10);
+		expect(seen.size).toBeGreaterThanOrEqual(12);
 	});
 });
