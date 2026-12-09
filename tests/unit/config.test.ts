@@ -34,9 +34,22 @@ describe("config", () => {
 		expect(() => parseEnv({})).toThrow();
 	});
 
-	test("builds the bot runtime config with GuildMembers", () => {
+	test("builds the bot runtime config without privileged intents by default", () => {
 		const config = botConfig();
-		expect(config.intents & 2).toBeTruthy();
+		expect(config.intents & 2).toBeFalsy();
 		expect(config.intents & 32768).toBeFalsy();
+	});
+
+	test("adds privileged intents only when enabled", () => {
+		const config = botConfig(
+			parseEnv({
+				BOT_TOKEN: "token",
+				POSTGRES_URL: "postgres://localhost/test",
+				ENABLE_GUILD_MEMBERS: "true",
+				ENABLE_MESSAGE_CONTENT: "true",
+			}),
+		);
+		expect(config.intents & 2).toBeTruthy();
+		expect(config.intents & 32768).toBeTruthy();
 	});
 });

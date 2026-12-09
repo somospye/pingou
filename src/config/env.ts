@@ -34,6 +34,7 @@ export const envSchema = z.object({
 	RUN_MIGRATIONS: boolFromEnv(false),
 	FEATURE_RESEARCH: boolFromEnv(true),
 	FEATURE_CENSOR: boolFromEnv(false),
+	ENABLE_GUILD_MEMBERS: boolFromEnv(false),
 	ENABLE_MESSAGE_CONTENT: boolFromEnv(false),
 	CENSOR_WORDS_PATH: z.string().default("./censorWords.json"),
 });

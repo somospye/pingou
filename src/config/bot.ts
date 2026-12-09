@@ -1,9 +1,8 @@
 import { config } from "seyfert";
-import { getEnv } from "./env";
+import { type Env, getEnv } from "./env";
 
 const BASE_INTENTS = [
 	"Guilds",
-	"GuildMembers",
 	"GuildModeration",
 	"GuildExpressions",
 	"GuildIntegrations",
@@ -23,9 +22,13 @@ const BASE_INTENTS = [
 	"DirectMessagePolls",
 ] as const;
 
-export function botConfig() {
-	const env = getEnv();
-	const intents: Array<(typeof BASE_INTENTS)[number] | "MessageContent"> = [...BASE_INTENTS];
+export function botConfig(env: Env = getEnv()) {
+	// Los intents privilegiados van detrás de una variable: si se declaran sin
+	// tenerlos aprobados, Discord cierra el gateway con 4014 y el bot no conecta.
+	const intents: Array<(typeof BASE_INTENTS)[number] | "GuildMembers" | "MessageContent"> = [
+		...BASE_INTENTS,
+	];
+	if (env.ENABLE_GUILD_MEMBERS) intents.push("GuildMembers");
 	if (env.ENABLE_MESSAGE_CONTENT) intents.push("MessageContent");
 
 	return config.bot({
