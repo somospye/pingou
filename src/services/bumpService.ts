@@ -1,8 +1,8 @@
 import { CONFIG } from "@/config";
 import type { Logger } from "@/core/logger";
 import type { DiscordApi } from "@/core/ports";
+import { COLORS, card } from "@/discord/cards";
 import { bumpRow } from "@/discord/components";
-import { successEmbed } from "@/discord/embeds";
 import type { CommunityRepository, LastBump } from "@/repositories/communityRepository";
 import type { SchedulerService } from "./schedulerService";
 
@@ -73,10 +73,12 @@ export class BumpService {
 		const roleId = await this.ensureBumpRole().catch(() => null);
 		await this.discord
 			.sendMessage(CONFIG.CHANNELS.BUMP, {
-				content: roleId ? `<@&${roleId}>` : "",
-				embeds: [
-					successEmbed("¡Ya se puede volver a bumpear!", "Usá `/bump` para ganar pyecoins."),
-				],
+				...card({
+					color: COLORS.green,
+					icon: "bump",
+					title: "¡Ya se puede volver a bumpear!",
+					body: [roleId ? `<@&${roleId}>` : null, "Usa `/bump` para ganar pyecoins."],
+				}),
 				allowed_mentions: roleId ? { roles: [roleId] } : { parse: [] },
 			})
 			.catch((error) => this.logger.error({ error }, "failed to send bump reminder"));

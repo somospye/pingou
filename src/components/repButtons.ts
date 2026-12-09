@@ -2,8 +2,14 @@ import { ActionRow, Button, ComponentCommand, type ComponentContext } from "seyf
 import { ButtonStyle, MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
+import {
+	ephemeral,
+	markRepHelperApproved,
+	noPermissionsCard,
+	type RawComponent,
+	status,
+} from "@/discord/cards";
 import { CUSTOM_IDS } from "@/discord/customIds";
-import { noPermissionsEmbed } from "@/discord/embeds";
 
 const STAFF_ROLES = [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER];
 
@@ -22,7 +28,7 @@ export default class RepButtons extends ComponentCommand {
 	override async run(ctx: ComponentContext<"Button">) {
 		const roles = ctx.member?.roles.keys ?? [];
 		if (!STAFF_ROLES.some((role) => roles.includes(role))) {
-			return ctx.write({ embeds: [noPermissionsEmbed()], flags: MessageFlags.Ephemeral });
+			return ctx.write({ ...ephemeral(noPermissionsCard()) });
 		}
 		if (ctx.customId === CUSTOM_IDS.repRejectAll) return this.reject(ctx);
 		return this.approve(ctx);
@@ -50,11 +56,7 @@ export default class RepButtons extends ComponentCommand {
 		const runtime = getRuntime();
 		const pending = await runtime.repos.reputation.findPendingById(pendingId);
 		if (!pending) {
-			return ctx.editOrReply({
-				content: "Este punto de rep ya fue procesado.",
-				embeds: [],
-				components: [],
-			});
+			return ctx.write({ ...ephemeral(status("info", "Este punto de rep ya fue procesado")) });
 		}
 
 		await ctx.deferUpdate();
@@ -102,16 +104,6 @@ export default class RepButtons extends ComponentCommand {
 		const remaining = (await runtime.repos.reputation.findPendingByMessageId(notificationId)).sort(
 			(a, b) => a.id.localeCompare(b.id),
 		);
-		const existing = (ctx.message.embeds[0] ?? {}) as RawEmbed;
-		const fields = (existing.fields ?? []).map((field) => {
-			if (field.name !== "POSIBLES AYUDANTES") return field;
-			const lines = field.value.split("\n");
-			if (lines[index] !== undefined) {
-				lines[index] = `~~${lines[index]}~~ ✅ Rep dado por <@${ctx.author.id}>`;
-			}
-			return { ...field, value: lines.join("\n") };
-		});
-
 		const remainingButtons = remaining.map((pendingRep) => {
 			const remainingIndex = pendingRep.id.slice(notificationId.length + 1);
 			return new Button()
@@ -128,9 +120,32 @@ export default class RepButtons extends ComponentCommand {
 				.setStyle(ButtonStyle.Secondary),
 		]);
 
+		// Avisos enviados antes de pasar a contenedores: se editan como embed.
+		if (ctx.message.embeds.length > 0) {
+			const existing = (ctx.message.embeds[0] ?? {}) as RawEmbed;
+			const fields = (existing.fields ?? []).map((field) => {
+				if (field.name !== "POSIBLES AYUDANTES") return field;
+				const lines = field.value.split("\n");
+				if (lines[index] !== undefined) {
+					lines[index] = `~~${lines[index]}~~ ✅ Rep dado por <@${ctx.author.id}>`;
+				}
+				return { ...field, value: lines.join("\n") };
+			});
+			await ctx.editOrReply({ embeds: [{ ...existing, fields }], components: [row] });
+			return;
+		}
+
+		const raw = (ctx.message.components ?? []).map((component) =>
+			component.toJSON(),
+		) as RawComponent[];
 		await ctx.editOrReply({
-			embeds: [{ ...existing, fields }],
-			components: [row],
-		});
+			components: markRepHelperApproved(
+				raw,
+				index,
+				ctx.author.id,
+				row.toJSON() as unknown as RawComponent,
+			),
+			flags: MessageFlags.IsComponentsV2,
+		} as Parameters<typeof ctx.editOrReply>[0]);
 	}
 }

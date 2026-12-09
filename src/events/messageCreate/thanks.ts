@@ -1,8 +1,8 @@
 import type { Message, UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
+import { repNotificationCard, withRows } from "@/discord/cards";
 import { repApproveRow } from "@/discord/components";
-import { repNotificationEmbed } from "@/discord/embeds";
 
 type MentionUser = { id: string; username: string; bot?: boolean };
 
@@ -47,7 +47,7 @@ export async function handleThanks(message: Message, client: UsingClient): Promi
 	if (receiverUsers.length === 0) return true;
 
 	const messageUrl = `https://discord.com/channels/${guildId}/${message.channelId}/${message.id}`;
-	const embed = repNotificationEmbed({
+	const embed = repNotificationCard({
 		giverId,
 		giverName: message.author.username,
 		receivers: receiverUsers.map((user) => ({ id: user.id, name: user.username })),
@@ -59,8 +59,7 @@ export async function handleThanks(message: Message, client: UsingClient): Promi
 
 	const runtime = getRuntime();
 	const notification = await runtime.discord.sendMessage(CONFIG.CHANNELS.REP_NOTIFICATION, {
-		embeds: [embed],
-		components: [repApproveRow(receiverUsers)],
+		...withRows(embed, repApproveRow(receiverUsers)),
 	});
 
 	await Promise.all(

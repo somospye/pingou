@@ -6,6 +6,7 @@ import { createLogger } from "@/core/logger";
 import { createDatabase } from "@/database/client";
 import { runMigrations } from "@/database/migrate";
 import { SeyfertDiscordApi } from "@/discord/api";
+import { syncAppEmojis } from "@/discord/emojis";
 import { middlewares } from "@/middlewares";
 
 async function bootstrap(): Promise<void> {
@@ -38,6 +39,25 @@ async function bootstrap(): Promise<void> {
 
 	await runtime.services.censor.init();
 	await client.start();
+	await syncAppEmojis(
+		{
+			list: async () =>
+				(await client.applications.listEmojis()).map((item) => ({
+					id: item.id,
+					name: item.name ?? "",
+				})),
+			create: async (name, image) => {
+				const created = await client.applications.createEmoji({
+					name,
+					image: { data: image, type: "buffer" },
+				});
+				return { id: created.id, name: created.name ?? name };
+			},
+		},
+		logger,
+	)
+		.then((result) => logger.info(result, "app emojis synced"))
+		.catch((error) => logger.warn({ error }, "app emoji sync failed"));
 	await client.uploadCommands({ cachePath: "./commands.json" });
 	runtime.services.scheduler.start();
 

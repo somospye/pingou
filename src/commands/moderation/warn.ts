@@ -7,10 +7,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, successEmbed, warnDMEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, successCard, warnDMCard } from "@/discord/cards";
 import { enforceLimit, notifyWithFallback, validateTarget } from "./flow";
 
 const options = {
@@ -38,8 +37,7 @@ export default class WarnCommand extends Command {
 		if (!guildId) return;
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Error", "No podés realizar esta acción sobre un bot.")),
 			});
 		}
 
@@ -59,14 +57,12 @@ export default class WarnCommand extends Command {
 		await notifyWithFallback(
 			usuario.id,
 			{
-				embeds: [
-					warnDMEmbed({
-						guildName,
-						reason: razon,
-						caseId: action.id,
-						moderatorTag: ctx.author.username,
-					}),
-				],
+				...warnDMCard({
+					guildName,
+					reason: razon,
+					caseId: action.id,
+					moderatorTag: ctx.author.username,
+				}),
 			},
 			"Recibiste una advertencia pero tenías los MD cerrados. Revisá `/cases`.",
 		);
@@ -84,13 +80,12 @@ export default class WarnCommand extends Command {
 
 		const warns = await runtime.services.moderation.getUserWarns(usuario.id, guildId);
 		await ctx.editOrReply({
-			embeds: [
-				successEmbed(
+			...ephemeral(
+				successCard(
 					"Advertencia Registrada",
 					`**${usuario.username}** advertido.\nCaso: #${action.id}\nWarns activos: ${warns.length}`,
 				),
-			],
-			flags: MessageFlags.Ephemeral,
+			),
 		});
 	}
 }

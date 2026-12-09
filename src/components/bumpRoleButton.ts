@@ -1,8 +1,7 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { getRuntime } from "@/core/container";
+import { ephemeral, errorCard, successCard } from "@/discord/cards";
 import { CUSTOM_IDS } from "@/discord/customIds";
-import { errorEmbed, successEmbed } from "@/discord/embeds";
 
 export default class BumpRoleButton extends ComponentCommand {
 	override componentType = "Button" as const;
@@ -20,8 +19,7 @@ export default class BumpRoleButton extends ComponentCommand {
 		const roleId = await runtime.services.bump.ensureBumpRole().catch(() => null);
 		if (!roleId) {
 			return ctx.editOrReply({
-				embeds: [errorEmbed("Bump rol", "No se pudo encontrar el rol de bump.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Bump rol", "No se pudo encontrar el rol de bump.")),
 			});
 		}
 
@@ -30,20 +28,17 @@ export default class BumpRoleButton extends ComponentCommand {
 			if (hasRole) {
 				await runtime.discord.removeRole(guildId, ctx.author.id, roleId);
 				await ctx.editOrReply({
-					embeds: [successEmbed("Bump rol", "Ya no te recordaremos de bumpear. :(")],
-					flags: MessageFlags.Ephemeral,
+					...ephemeral(successCard("Bump rol", "Ya no te recordaremos de bumpear. :(")),
 				});
 			} else {
 				await runtime.discord.addRole(guildId, ctx.author.id, roleId);
 				await ctx.editOrReply({
-					embeds: [successEmbed("Bump rol", "¡Te avisaremos cuando puedas bumpear!")],
-					flags: MessageFlags.Ephemeral,
+					...ephemeral(successCard("Bump rol", "¡Te avisaremos cuando puedas bumpear!")),
 				});
 			}
 		} catch {
 			await ctx.editOrReply({
-				embeds: [errorEmbed("Bump rol", "No se pudo actualizar el rol.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Bump rol", "No se pudo actualizar el rol.")),
 			});
 		}
 	}

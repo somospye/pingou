@@ -1,10 +1,9 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
+import { ephemeral, errorCard, forEdit, postMoveVoteCard, withRows } from "@/discord/cards";
 import { moveVoteRow } from "@/discord/components";
 import { CUSTOM_IDS } from "@/discord/customIds";
-import { errorEmbed, postMoveVoteEmbed } from "@/discord/embeds";
 
 export default class MovePostVoteButton extends ComponentCommand {
 	override componentType = "Button" as const;
@@ -20,18 +19,14 @@ export default class MovePostVoteButton extends ComponentCommand {
 		if (!pending) {
 			await ctx.message.edit({ components: [] }).catch(() => {});
 			return ctx.write({
-				embeds: [errorEmbed("Votación expirada", "Esta votación ya no está activa.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Votación expirada", "Esta votación ya no está activa.")),
 			});
 		}
 
 		const thread = await ctx.client.channels.fetch(threadId).catch(() => null);
 		if (!thread?.isThread()) {
 			await runtime.services.movePost.deletePending(threadId);
-			return ctx.write({
-				embeds: [errorEmbed("Error", "Este canal no es un post de foro.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.write({ ...ephemeral(errorCard("Error", "Este canal no es un post de foro.")) });
 		}
 
 		const moveData = {
@@ -48,27 +43,24 @@ export default class MovePostVoteButton extends ComponentCommand {
 		}
 		if (ctx.author.id === pending.initiatorId) {
 			return ctx.write({
-				embeds: [
-					errorEmbed(
+				...ephemeral(
+					errorCard(
 						"Voto no permitido",
 						"Iniciaste esta votación, no puedes votar a tu propia propuesta.",
 					),
-				],
-				flags: MessageFlags.Ephemeral,
+				),
 			});
 		}
 		if (pending.voterIds.includes(ctx.author.id)) {
 			return ctx.write({
-				embeds: [errorEmbed("Voto duplicado", "Ya votaste en esta propuesta.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Voto duplicado", "Ya votaste en esta propuesta.")),
 			});
 		}
 
 		const updated = await runtime.services.movePost.addVote(threadId, ctx.author.id);
 		if (!updated) {
 			return ctx.write({
-				embeds: [errorEmbed("Voto no registrado", "La votación ya no está activa.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Voto no registrado", "La votación ya no está activa.")),
 			});
 		}
 
@@ -78,16 +70,18 @@ export default class MovePostVoteButton extends ComponentCommand {
 
 		await ctx.deferUpdate();
 		return ctx.editOrReply({
-			embeds: [
-				postMoveVoteEmbed({
-					targetForumId: updated.targetForumId,
-					reason: updated.reason,
-					initiatorId: updated.initiatorId,
-					votes: updated.voterIds.length,
-					requiredVotes: CONFIG.POST_MOVE.REQUIRED_VOTES,
-				}),
-			],
-			components: [moveVoteRow(updated.voterIds.length, CONFIG.POST_MOVE.REQUIRED_VOTES)],
+			...forEdit(
+				withRows(
+					postMoveVoteCard({
+						targetForumId: updated.targetForumId,
+						reason: updated.reason,
+						initiatorId: updated.initiatorId,
+						votes: updated.voterIds.length,
+						requiredVotes: CONFIG.POST_MOVE.REQUIRED_VOTES,
+					}),
+					moveVoteRow(updated.voterIds.length, CONFIG.POST_MOVE.REQUIRED_VOTES),
+				),
+			),
 		});
 	}
 
@@ -114,8 +108,7 @@ export default class MovePostVoteButton extends ComponentCommand {
 		if (!moved) {
 			await ctx
 				.followup({
-					embeds: [errorEmbed("Error", "No se pudo mover el post. Intentá de nuevo más tarde.")],
-					flags: MessageFlags.Ephemeral,
+					...ephemeral(errorCard("Error", "No se pudo mover el post. Intentá de nuevo más tarde.")),
 				})
 				.catch(() => {});
 		}

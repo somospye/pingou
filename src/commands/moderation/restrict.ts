@@ -7,10 +7,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, successCard } from "@/discord/cards";
 import { formatDuration, parseDurationToSeconds } from "@/utils/duration";
 import { enforceLimit, notifyWithFallback, validateTarget } from "./flow";
 
@@ -55,8 +54,7 @@ export default class RestrictCommand extends Command {
 		if (!guildId) return;
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Error", "No podés realizar esta acción sobre un bot.")),
 			});
 		}
 
@@ -65,10 +63,9 @@ export default class RestrictCommand extends Command {
 			seconds = parseDurationToSeconds(duracion);
 			if (seconds === null || seconds <= 0) {
 				return ctx.write({
-					embeds: [
-						errorEmbed("Formato Inválido", "Usá una duración como 1h, 30m o 0 para permanente."),
-					],
-					flags: MessageFlags.Ephemeral,
+					...ephemeral(
+						errorCard("Formato Inválido", "Usá una duración como 1h, 30m o 0 para permanente."),
+					),
 				});
 			}
 		}
@@ -80,20 +77,14 @@ export default class RestrictCommand extends Command {
 
 		const roleId = CONFIG.RESTRICTIONS[tipo];
 		if (!roleId) {
-			return ctx.editOrReply({
-				embeds: [errorEmbed("Error", "Rol no configurado.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.editOrReply({ ...ephemeral(errorCard("Error", "Rol no configurado.")) });
 		}
 
 		const runtime = getRuntime();
 		try {
 			await ctx.client.members.addRole(guildId, usuario.id, roleId);
 		} catch {
-			return ctx.editOrReply({
-				embeds: [errorEmbed("Error", "Faltan permisos.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.editOrReply({ ...ephemeral(errorCard("Error", "Faltan permisos.")) });
 		}
 		if (seconds && seconds > 0) {
 			await runtime.services.moderation.scheduleRestrictExpiry(
@@ -135,13 +126,12 @@ export default class RestrictCommand extends Command {
 		});
 
 		await ctx.editOrReply({
-			embeds: [
-				successEmbed(
+			...ephemeral(
+				successCard(
 					"Restricción Aplicada",
 					`**${usuario.username}** con restricción de **${tipo}** por ${durationLabel}.\nCaso: #${action.id}`,
 				),
-			],
-			flags: MessageFlags.Ephemeral,
+			),
 		});
 	}
 }

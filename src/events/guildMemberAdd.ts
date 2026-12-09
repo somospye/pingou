@@ -1,7 +1,7 @@
 import { createEvent } from "seyfert";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { memberJoinEmbed } from "@/discord/embeds";
+import { memberJoinCard } from "@/discord/cards";
 
 export default createEvent({
 	data: { once: false, name: "guildMemberAdd" },
@@ -33,20 +33,18 @@ export default createEvent({
 		if (!CONFIG.CHANNELS.JOIN_LOG) return;
 		await client.messages
 			.write(CONFIG.CHANNELS.JOIN_LOG, {
-				embeds: [
-					memberJoinEmbed({
-						userId: member.id,
-						username: member.username,
-						avatarUrl: member.user.avatarURL(),
-						inviteCode: invite?.code ?? null,
-						inviterId: invite?.inviterId ?? null,
-						inviteUses: invite?.uses ?? null,
-						inviteMaxUses: invite?.maxUses ?? null,
-						inviteMaxAge: invite?.maxAge ?? null,
-						inviteCreatedAt: invite?.createdAt ?? null,
-						inviterStats,
-					}),
-				],
+				...memberJoinCard({
+					userId: member.id,
+					username: member.username,
+					avatarUrl: member.user.avatarURL(),
+					inviteCode: invite?.code ?? null,
+					inviterId: invite?.inviterId ?? null,
+					inviteUses: invite?.uses ?? null,
+					inviteMaxUses: invite?.maxUses ?? null,
+					inviteMaxAge: invite?.maxAge ?? null,
+					inviteCreatedAt: invite?.createdAt ?? null,
+					inviterStats,
+				}),
 			})
 			.catch(() => {});
 	},

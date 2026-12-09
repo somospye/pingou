@@ -1,6 +1,6 @@
 import { Command, type CommandContext, Declare } from "seyfert";
 import { CONFIG } from "@/config";
-import { pingEmbed } from "@/discord/embeds";
+import { pingCard } from "@/discord/cards";
 
 @Declare({
 	name: "ping",
@@ -9,6 +9,6 @@ import { pingEmbed } from "@/discord/embeds";
 })
 export default class PingCommand extends Command {
 	override async run(ctx: CommandContext) {
-		await ctx.write({ embeds: [pingEmbed(ctx.client.gateway.latency)] });
+		await ctx.write({ ...pingCard(ctx.client.gateway.latency) });
 	}
 }

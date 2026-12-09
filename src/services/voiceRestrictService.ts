@@ -1,7 +1,7 @@
 import { CONFIG } from "@/config";
 import type { Logger } from "@/core/logger";
 import type { DiscordApi } from "@/core/ports";
-import { voiceRestrictDMEmbed, voiceUnrestrictDMEmbed } from "@/discord/embeds";
+import { voiceRestrictDMCard, voiceUnrestrictDMCard } from "@/discord/cards";
 import type { ScheduleRow } from "@/repositories/schedulerRepository";
 import { parseJobPayload } from "@/utils/jobPayload";
 import type { SchedulerService } from "./schedulerService";
@@ -28,9 +28,7 @@ export class VoiceRestrictService {
 		await this.scheduler.schedule("voice_unrestrict", userId, delayMs, { guildId });
 
 		const guildName = await this.discord.fetchGuildName(guildId).catch(() => "el servidor");
-		await this.discord
-			.sendDM(userId, { embeds: [voiceRestrictDMEmbed(guildName)] })
-			.catch(() => {});
+		await this.discord.sendDM(userId, { ...voiceRestrictDMCard(guildName) }).catch(() => {});
 	}
 
 	private async handle(job: ScheduleRow): Promise<void> {
@@ -41,8 +39,6 @@ export class VoiceRestrictService {
 		}
 		await this.discord.removeRole(guildId, job.userId, CONFIG.RESTRICTIONS.VOZ).catch(() => {});
 		const guildName = await this.discord.fetchGuildName(guildId).catch(() => "el servidor");
-		await this.discord
-			.sendDM(job.userId, { embeds: [voiceUnrestrictDMEmbed(guildName)] })
-			.catch(() => {});
+		await this.discord.sendDM(job.userId, { ...voiceUnrestrictDMCard(guildName) }).catch(() => {});
 	}
 }

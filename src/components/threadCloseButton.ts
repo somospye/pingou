@@ -1,8 +1,8 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
+import { threadClosedCard } from "@/discord/cards";
 import { CUSTOM_IDS, parseThreadClose } from "@/discord/customIds";
-import { threadClosedEmbed } from "@/discord/embeds";
 import { buildCloseConfirm, buildStatus, NOTICES } from "@/discord/notices";
 
 const CLOSED_PREFIX = "🔒 ";
@@ -75,16 +75,14 @@ export default class ThreadCloseButton extends ComponentCommand {
 
 		await getRuntime()
 			.discord.sendMessage(CONFIG.CHANNELS.MOD_LOG, {
-				embeds: [
-					threadClosedEmbed({
-						title: notice.closedTitle,
-						threadId: thread.id,
-						threadName,
-						authorId: parsed.authorId,
-						closedById: ctx.author.id,
-						byStaff,
-					}),
-				],
+				...threadClosedCard({
+					title: notice.closedTitle,
+					threadId: thread.id,
+					threadName,
+					authorId: parsed.authorId,
+					closedById: ctx.author.id,
+					byStaff,
+				}),
 			})
 			.catch(() => {});
 	}

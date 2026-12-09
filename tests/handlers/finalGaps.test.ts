@@ -68,7 +68,7 @@ describe("final gaps", () => {
 			client,
 		);
 		expect(await enforceLimit(ctx as never, "kick")).toBe(false);
-		expect(JSON.stringify(calls.edits[0])).toContain("Límite alcanzado");
+		expect(JSON.stringify(calls.edits[0])).toContain("Llegaste a tu límite");
 	});
 
 	test("enforceLimit denies users without a moderator role", async () => {
@@ -83,7 +83,7 @@ describe("final gaps", () => {
 			client,
 		);
 		expect(await enforceLimit(ctx as never, "ban")).toBe(false);
-		expect(JSON.stringify(calls.edits[0])).toContain("Acceso Denegado");
+		expect(JSON.stringify(calls.edits[0])).toContain("Acceso denegado");
 	});
 
 	test("add-rep rejects bots and self reputation", async () => {

@@ -4,9 +4,10 @@ import { parseEnv } from "@/config/env";
 import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
-import { repNotificationEmbed } from "@/discord/embeds";
+import { repNotificationCard } from "@/discord/cards";
 import { handleAiMention } from "@/events/messageCreate/aiMention";
 import { handleThanks } from "@/events/messageCreate/thanks";
+import { cardText } from "../helpers/cards";
 import { FakeClient } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
 import { FakeDiscord } from "../helpers/fakes";
@@ -227,7 +228,7 @@ describe("event edge cases", () => {
 	});
 
 	test("rep notification embed shows the referenced reply", () => {
-		const embed = repNotificationEmbed({
+		const embed = repNotificationCard({
 			giverId: GIVER,
 			giverName: "giver",
 			receivers: [{ id: HELPER, name: "helper" }],
@@ -235,7 +236,7 @@ describe("event edge cases", () => {
 			channelId: "channel",
 			thanksContent: "gracias",
 			referencedContent: "acá está",
-		}).toJSON();
-		expect(JSON.stringify(embed)).toContain("gracias");
+		});
+		expect(cardText(embed)).toContain("gracias");
 	});
 });

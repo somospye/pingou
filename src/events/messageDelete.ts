@@ -1,7 +1,7 @@
 import { createEvent } from "seyfert";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { forumPostDeletedEmbed } from "@/discord/embeds";
+import { forumPostDeletedCard } from "@/discord/cards";
 
 export default createEvent({
 	data: { once: false, name: "messageDelete" },
@@ -28,13 +28,11 @@ export default createEvent({
 
 		await runtime.discord
 			.sendMessage(CONFIG.CHANNELS.MOD_LOG, {
-				embeds: [
-					forumPostDeletedEmbed({
-						title: channel.name,
-						forumName: forum.name,
-						authorId: channel.ownerId ?? null,
-					}),
-				],
+				...forumPostDeletedCard({
+					title: channel.name,
+					forumName: forum.name,
+					authorId: channel.ownerId ?? null,
+				}),
 			})
 			.catch((error) => runtime.logger.error({ error }, "failed to log forum post deletion"));
 	},

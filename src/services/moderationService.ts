@@ -3,7 +3,7 @@ import type { Clock } from "@/core/clock";
 import type { Logger } from "@/core/logger";
 import type { DiscordApi, MemberInfo } from "@/core/ports";
 import type { ModActionType, Period } from "@/core/types";
-import { modActionEmbed } from "@/discord/embeds";
+import { modActionCard } from "@/discord/cards";
 import type {
 	ModActionInput,
 	ModActionRow,
@@ -75,9 +75,7 @@ export class ModerationService {
 	async sendAuditLog(data: ModerationAudit): Promise<void> {
 		if (!CONFIG.CHANNELS.MOD_LOG) return;
 		try {
-			await this.discord.sendMessage(CONFIG.CHANNELS.MOD_LOG, {
-				embeds: [modActionEmbed(data)],
-			});
+			await this.discord.sendMessage(CONFIG.CHANNELS.MOD_LOG, { ...modActionCard(data) });
 		} catch (error) {
 			this.logger.error({ error }, "failed to send moderation audit log");
 		}

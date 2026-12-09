@@ -6,10 +6,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, successCard } from "@/discord/cards";
 
 const options = {
 	codigo: createStringOption({
@@ -36,8 +35,9 @@ export default class DelInviteCommand extends Command {
 		const guild = await ctx.client.guilds.fetch(guildId).catch(() => null);
 		if (guild?.vanityUrlCode === code) {
 			return ctx.editOrReply({
-				embeds: [errorEmbed("No permitido", `La invite vanity \`${code}\` no puede eliminarse.`)],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(
+					errorCard("No permitido", `La invite vanity \`${code}\` no puede eliminarse.`),
+				),
 			});
 		}
 
@@ -45,18 +45,18 @@ export default class DelInviteCommand extends Command {
 			await ctx.client.invites.delete(code);
 			getRuntime().services.invites.cacheRemove(code, guildId);
 			await ctx.editOrReply({
-				embeds: [successEmbed("Invitación eliminada", `La invitación \`${code}\` fue eliminada.`)],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(
+					successCard("Invitación eliminada", `La invitación \`${code}\` fue eliminada.`),
+				),
 			});
 		} catch {
 			await ctx.editOrReply({
-				embeds: [
-					errorEmbed(
+				...ephemeral(
+					errorCard(
 						"Error",
 						`No se pudo eliminar \`${code}\`. Verificá que exista y que el bot tenga permisos.`,
 					),
-				],
-				flags: MessageFlags.Ephemeral,
+				),
 			});
 		}
 	}

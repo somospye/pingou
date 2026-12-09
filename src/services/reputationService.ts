@@ -1,7 +1,7 @@
 import { CONFIG } from "@/config";
 import type { Logger } from "@/core/logger";
 import type { DiscordApi, MemberInfo } from "@/core/ports";
-import { repLogEmbed, repRoleDownEmbed, repRoleUpEmbed } from "@/discord/embeds";
+import { repLogCard, repRoleDownCard, repRoleUpCard } from "@/discord/cards";
 import type { ReputationRepository } from "@/repositories/reputationRepository";
 
 export interface RepChangeResult {
@@ -110,7 +110,7 @@ export class ReputationService {
 			return;
 		}
 		try {
-			await this.discord.sendMessage(CONFIG.CHANNELS.REP_LOG, { embeds: [repLogEmbed(data)] });
+			await this.discord.sendMessage(CONFIG.CHANNELS.REP_LOG, { ...repLogCard(data) });
 		} catch (error) {
 			this.logger.error({ error }, "failed to send reputation log");
 		}
@@ -123,7 +123,7 @@ export class ReputationService {
 		points: number,
 	): Promise<void> {
 		await this.discord
-			.sendMessage(channelId, { embeds: [repRoleUpEmbed({ userId, roleNames, points })] })
+			.sendMessage(channelId, { ...repRoleUpCard({ userId, roleNames, points }) })
 			.catch((error) => this.logger.error({ error }, "failed to announce role up"));
 	}
 
@@ -134,7 +134,7 @@ export class ReputationService {
 		points: number,
 	): Promise<void> {
 		await this.discord
-			.sendMessage(channelId, { embeds: [repRoleDownEmbed({ userId, roleNames, points })] })
+			.sendMessage(channelId, { ...repRoleDownCard({ userId, roleNames, points }) })
 			.catch((error) => this.logger.error({ error }, "failed to announce role down"));
 	}
 }

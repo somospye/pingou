@@ -7,10 +7,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, successCard } from "@/discord/cards";
 import { cleanString } from "@/utils/string";
 
 const options = {
@@ -38,19 +37,15 @@ export default class RemoveRepCommand extends Command {
 		const guildId = ctx.guildId;
 		if (!guildId || !ctx.member) return;
 		if (usuario.bot) {
-			return ctx.write({
-				embeds: [errorEmbed("Error", "No podés quitarle rep a un bot.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.write({ ...ephemeral(errorCard("Error", "No podés quitarle rep a un bot.")) });
 		}
 
 		const isAdmin = ctx.member.roles.keys.includes(CONFIG.ROLES.ADMIN);
 		if (!isAdmin && cantidad > 1) {
 			return ctx.write({
-				embeds: [
-					errorEmbed("Sin permiso", "Solo los admins pueden quitar más de 1 punto a la vez."),
-				],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(
+					errorCard("Sin permiso", "Solo los admins pueden quitar más de 1 punto a la vez."),
+				),
 			});
 		}
 		const amount = isAdmin ? cantidad : 1;
@@ -91,14 +86,13 @@ export default class RemoveRepCommand extends Command {
 
 		const singular = amount === 1;
 		await ctx.write({
-			embeds: [
-				successEmbed(
+			...ephemeral(
+				successCard(
 					"Reputación removida",
 					cleanString`Se quit${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"} de reputación a <@${usuario.id}>.
 					Puntos actuales: **${points}**`,
 				),
-			],
-			flags: MessageFlags.Ephemeral,
+			),
 		});
 	}
 }

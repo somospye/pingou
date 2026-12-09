@@ -7,6 +7,7 @@ RUN bun install --frozen-lockfile --production --ignore-scripts
 
 COPY --chown=bun:bun tsconfig.json seyfert.config.mjs drizzle.config.ts ./
 COPY --chown=bun:bun src ./src
+COPY --chown=bun:bun assets ./assets
 
 RUN chown -R bun:bun /app
 

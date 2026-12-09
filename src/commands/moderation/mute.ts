@@ -7,10 +7,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, successCard } from "@/discord/cards";
 import { formatDuration, parseDurationToSeconds } from "@/utils/duration";
 import { enforceLimit, notifyWithFallback, validateTarget } from "./flow";
 
@@ -46,27 +45,26 @@ export default class MuteCommand extends Command {
 		if (!guildId) return;
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Error", "No podés realizar esta acción sobre un bot.")),
 			});
 		}
 
 		const seconds = parseDurationToSeconds(duracion);
 		if (seconds === null || seconds <= 0) {
 			return ctx.write({
-				embeds: [
-					errorEmbed(
+				...ephemeral(
+					errorCard(
 						"Formato Inválido",
 						"La duración debe ser un número seguido de una unidad (s, m, h, d, w, mo, y). Ej: 1h, 30m, 1d.",
 					),
-				],
-				flags: MessageFlags.Ephemeral,
+				),
 			});
 		}
 		if (tipo === "chat" && seconds > MAX_TIMEOUT_SECONDS) {
 			return ctx.write({
-				embeds: [errorEmbed("Duración Inválida", "El máximo para un mute de chat es de 28 días.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(
+					errorCard("Duración Inválida", "El máximo para un mute de chat es de 28 días."),
+				),
 			});
 		}
 
@@ -83,10 +81,7 @@ export default class MuteCommand extends Command {
 				await runtime.services.moderation.scheduleVoiceMuteExpiry(usuario.id, guildId, seconds);
 			}
 		} catch {
-			return ctx.editOrReply({
-				embeds: [errorEmbed("Error", "Faltan permisos.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.editOrReply({ ...ephemeral(errorCard("Error", "Faltan permisos.")) });
 		}
 
 		const typeLabel = tipo === "chat" ? "Chat" : "Voz";
@@ -119,13 +114,12 @@ export default class MuteCommand extends Command {
 		});
 
 		await ctx.editOrReply({
-			embeds: [
-				successEmbed(
+			...ephemeral(
+				successCard(
 					"Usuario Silenciado",
 					`**${usuario.username}** silenciado (${typeLabel}) por ${durationLabel}.\nCaso: #${action.id}`,
 				),
-			],
-			flags: MessageFlags.Ephemeral,
+			),
 		});
 	}
 }

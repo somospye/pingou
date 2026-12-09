@@ -1,7 +1,6 @@
 import { type CommandContext, createMiddleware } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { noPermissionsEmbed } from "@/discord/embeds";
+import { ephemeral, noPermissionsCard } from "@/discord/cards";
 
 export const AuthMiddleware = createMiddleware<void, CommandContext>(
 	async ({ context, next, stop }) => {
@@ -11,7 +10,7 @@ export const AuthMiddleware = createMiddleware<void, CommandContext>(
 		const userRoles = context.member?.roles.keys ?? [];
 		const allowed = requiredRoles.some((roleId) => roleId && userRoles.includes(roleId));
 		if (!allowed) {
-			await context.write({ embeds: [noPermissionsEmbed()], flags: MessageFlags.Ephemeral });
+			await context.write({ ...ephemeral(noPermissionsCard()) });
 			return stop("No tiene los roles requeridos");
 		}
 		return next();
