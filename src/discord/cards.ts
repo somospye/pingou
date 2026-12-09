@@ -44,9 +44,13 @@ const present = (line: Line): line is string =>
 	line !== false && line !== null && line !== undefined;
 const join = (lines: readonly Line[], separator = "\n") => lines.filter(present).join(separator);
 
-/** `<emoji> **Etiqueta:** valor` en una línea. */
-export function field(icon: EmojiName, label: string, value: string): string {
-	return `${emoji(icon)} **${label}:** ${value}`;
+/**
+ * `**Etiqueta:** valor` en una línea. Sin emoji a propósito: los íconos van
+ * solo en el título y como marcador de elementos de una lista, para que las
+ * tarjetas no se vean recargadas.
+ */
+export function field(label: string, value: string): string {
+	return `**${label}:** ${value}`;
 }
 
 /** Bloque citado, para textos escritos por usuarios (razones, mensajes). */
@@ -212,11 +216,11 @@ export function jobOfferCard(data: JobOfferInput): Card {
 		body: [
 			quote(data.description),
 			"",
-			`${emoji("checklist")} **Requisitos**`,
+			`**Requisitos**`,
 			quote(data.requirements),
 			"",
-			field("money", "Salario", truncate(data.salary || "A convenir", 200)),
-			field("contact", "Contacto", truncate(data.contact, 200)),
+			field("Salario", truncate(data.salary || "A convenir", 200)),
+			field("Contacto", truncate(data.contact, 200)),
 		],
 		footer: ["Revisa bien la oferta antes de postularte. Nunca pagues para postularte."],
 	});
@@ -233,11 +237,11 @@ export function jobVerificationCard(data: JobOfferInput & { authorId: string }):
 			`**${truncate(data.title, 200)}**`,
 			quote(data.description),
 			"",
-			`${emoji("checklist")} **Requisitos**`,
+			`**Requisitos**`,
 			quote(data.requirements),
 			"",
-			field("money", "Salario", truncate(data.salary || "No especificado", 200)),
-			field("contact", "Contacto", truncate(data.contact, 200)),
+			field("Salario", truncate(data.salary || "No especificado", 200)),
+			field("Contacto", truncate(data.contact, 200)),
 		],
 		footer: [`ID ${data.authorId}`, timestamp()],
 	});
@@ -250,8 +254,8 @@ export function jobApprovedCard(userId: string, points: number, promoted: boolea
 		title: "Oferta aprobada",
 		body: [
 			`La oferta de <@${userId}> ya está publicada.`,
-			field("rep", "Reputación de empleos", `**${points}**`),
-			promoted && `${emoji("trophy")} Ahora es **Reclutador Prioritario**.`,
+			field("Reputación de empleos", `**${points}**`),
+			promoted && `Ahora es **Reclutador Prioritario**.`,
 		],
 		footer: [timestamp()],
 	});
@@ -282,9 +286,9 @@ export function postMoveVoteCard(data: {
 		title: "¿Mover este post?",
 		body: [
 			`<@${data.initiatorId}> propone moverlo a <#${data.targetForumId}>.`,
-			`${emoji("reason")} **Motivo**`,
+			`**Motivo**`,
 			quote(data.reason),
-			field("vote", "Votos", `**${data.votes}** de ${data.requiredVotes}`),
+			field("Votos", `**${data.votes}** de ${data.requiredVotes}`),
 		],
 		footer: ["El autor del post puede aprobarlo con un solo voto"],
 	});
@@ -297,7 +301,7 @@ export function postMovedCard(data: {
 	/** Texto original del post; va arriba, como el mensaje principal. */
 	content?: string;
 }): Card {
-	const moved = `${emoji("move")} Movido desde <#${data.sourceForumId}> por <@${data.movedById}>`;
+	const moved = `Movido desde <#${data.sourceForumId}> por <@${data.movedById}>`;
 	if (data.content?.trim()) {
 		const container = new Container()
 			.setColor(COLORS.blurple)
@@ -312,7 +316,7 @@ export function postMovedCard(data: {
 		color: COLORS.blurple,
 		icon: "move",
 		title: "Post movido",
-		body: [moved, `${emoji("reason")} **Motivo**`, quote(data.reason)],
+		body: [moved, `**Motivo**`, quote(data.reason)],
 	});
 }
 
@@ -345,9 +349,9 @@ export function forumPostDeletedCard(data: {
 		title: "Post de foro eliminado",
 		subtitle: "Se borró el mensaje inicial y el hilo",
 		body: [
-			field("forum", "Título", truncate(data.title, 200)),
-			field("link", "Foro", truncate(data.forumName, 100)),
-			field("user", "Autor", data.authorId ? `<@${data.authorId}>` : "Desconocido"),
+			field("Título", truncate(data.title, 200)),
+			field("Foro", truncate(data.forumName, 100)),
+			field("Autor", data.authorId ? `<@${data.authorId}>` : "Desconocido"),
 		],
 		footer: [timestamp()],
 	});
@@ -366,13 +370,9 @@ export function threadClosedCard(data: {
 		icon: "lock",
 		title: data.title,
 		body: [
-			field("forum", "Hilo", `<#${data.threadId}> (${truncate(data.threadName, 100)})`),
-			field("user", "Autor", `<@${data.authorId}>`),
-			field(
-				data.byStaff ? "mod" : "user",
-				"Cerrado por",
-				`<@${data.closedById}> (${data.byStaff ? "staff" : "autor"})`,
-			),
+			field("Hilo", `<#${data.threadId}> (${truncate(data.threadName, 100)})`),
+			field("Autor", `<@${data.authorId}>`),
+			field("Cerrado por", `<@${data.closedById}> (${data.byStaff ? "staff" : "autor"})`),
 		],
 		footer: [`ID autor ${data.authorId}`, timestamp()],
 	});
@@ -415,17 +415,16 @@ export function reportCard(data: ReportInput): Card {
 		title: "Nuevo reporte",
 		body: [
 			field(
-				"user",
 				"Reportado",
 				data.reportedTag
 					? `${data.reportedTag} (<@${data.reportedUserId}>)`
 					: `<@${data.reportedUserId}>`,
 			),
-			`${emoji("reason")} **Motivo**`,
+			`**Motivo**`,
 			quote(data.reason),
-			data.evidence && `${emoji("checklist")} **Prueba**`,
+			data.evidence && `**Prueba**`,
 			data.evidence && quote(data.evidence),
-			data.messageUrl && field("link", "Mensaje", `[Ver mensaje](${data.messageUrl})`),
+			data.messageUrl && field("Mensaje", `[Ver mensaje](${data.messageUrl})`),
 			data.messageExcerpt && quote(data.messageExcerpt, 300),
 		],
 		footer: [
@@ -465,13 +464,13 @@ export function modActionCard(data: {
 		title: `${MOD_ACTION_LABELS[data.type]} · Caso #${data.caseId}`,
 		thumbnail: data.targetAvatar,
 		body: [
-			field("user", "Usuario", `${data.targetTag} (<@${data.targetUserId}>)`),
-			data.duration ? field("clock", "Duración", formatDurationForModEmbed(data.duration)) : null,
-			data.extra && field("info", "Detalles", truncate(data.extra, 300)),
-			`${emoji("reason")} **Razón**`,
+			field("Usuario", `${data.targetTag} (<@${data.targetUserId}>)`),
+			data.duration ? field("Duración", formatDurationForModEmbed(data.duration)) : null,
+			data.extra && field("Detalles", truncate(data.extra, 300)),
+			`**Razón**`,
 			quote(data.reason),
 		],
-		footer: [`${emoji("mod")} ${data.moderatorTag} (<@${data.moderatorId}>)`, timestamp()],
+		footer: [`Moderador: ${data.moderatorTag} (<@${data.moderatorId}>)`, timestamp()],
 	});
 }
 
@@ -486,7 +485,7 @@ export function warnDMCard(data: {
 		icon: "warn",
 		title: "Recibiste una advertencia",
 		subtitle: `En ${data.guildName}`,
-		body: [`${emoji("reason")} **Razón**`, quote(data.reason)],
+		body: [`**Razón**`, quote(data.reason)],
 		footer: [
 			`Caso #${data.caseId}`,
 			`Moderador: ${data.moderatorTag}`,
@@ -575,13 +574,13 @@ export function modTopCard(data: {
 			? ["Sin datos en este periodo."]
 			: data.moderators.map((item, index) => {
 					const parts = [
-						item.bans && `${emoji("ban")} ${item.bans}`,
-						item.kicks && `${emoji("kick")} ${item.kicks}`,
-						item.mutes && `${emoji("mute")} ${item.mutes}`,
-						item.warns && `${emoji("warn")} ${item.warns}`,
-						item.restricts && `${emoji("restrict")} ${item.restricts}`,
+						item.bans && `${item.bans} ban`,
+						item.kicks && `${item.kicks} kick`,
+						item.mutes && `${item.mutes} mute`,
+						item.warns && `${item.warns} warn`,
+						item.restricts && `${item.restricts} restrict`,
 					].filter(Boolean);
-					return `${medals[index] ?? `**${index + 1}.**`} <@${item.moderatorId}> · **${item.total}**${parts.length ? `\n-# ${parts.join("  ")}` : ""}`;
+					return `${medals[index] ?? `**${index + 1}.**`} <@${item.moderatorId}> · **${item.total}**${parts.length ? `\n-# ${parts.join(" · ")}` : ""}`;
 				});
 	return card({
 		color: COLORS.gold,
@@ -651,12 +650,11 @@ export function memberJoinCard(data: {
 		subtitle: `<@${data.userId}>`,
 		thumbnail: data.avatarUrl,
 		body: [
-			field("link", "Invitación", invitedBy),
-			field("chart", "Usos", uses),
-			field("calendar", "Vence", expires),
+			field("Invitación", invitedBy),
+			field("Usos", uses),
+			field("Vence", expires),
 			data.inviterStats &&
 				field(
-					"users",
 					"Invitó",
 					`**${data.inviterStats.totalInvites}** en total, **${data.inviterStats.currentMembers}** siguen`,
 				),
@@ -674,7 +672,7 @@ export function invitesCard(data: {
 		const all = data.joins.filter((join) => join.inviteCode === invite.code);
 		const shown = all.slice(0, 5).map((join) => `<@${join.userId}>`);
 		const extra = all.length - shown.length;
-		return `${emoji("link")} \`${invite.code}\` · **${invite.uses}** usos${
+		return `\`${invite.code}\` · **${invite.uses}** usos${
 			shown.length
 				? `\n-# ${shown.join(", ")}${extra > 0 ? ` y ${extra} más` : ""}`
 				: "\n-# Nadie entró todavía"
@@ -714,12 +712,12 @@ export function repNotificationCard(data: {
 		icon: "rep",
 		title: "Alguien agradeció una ayuda",
 		body: [
-			field("user", "Ayudado", `<@${data.giverId}> en <#${data.channelId}>`),
-			field("link", "Mensaje", `[Ver mensaje](${data.messageUrl})`),
+			field("Ayudado", `<@${data.giverId}> en <#${data.channelId}>`),
+			field("Mensaje", `[Ver mensaje](${data.messageUrl})`),
 			quote(data.thanksContent, 300),
 			data.referencedContent && `-# Respondía a:\n${quote(data.referencedContent, 200)}`,
 			"",
-			`${emoji("users")} **${REP_HELPERS_LABEL}**`,
+			`**${REP_HELPERS_LABEL}**`,
 			...helpers,
 		],
 		footer: ["Elige quién ayudó de verdad", timestamp()],
@@ -791,9 +789,9 @@ export function repStatsCard(data: {
 		title: `Reputación de ${data.username}`,
 		thumbnail: data.avatarUrl,
 		body: [
-			field("star", "Puntos", `**${data.points}**`),
-			field("trophy", "Rango", current),
-			field("repup", "Progreso", progress),
+			field("Puntos", `**${data.points}**`),
+			field("Rango", current),
+			field("Progreso", progress),
 		],
 		footer: [`ID ${data.userId}`],
 	});
@@ -872,12 +870,12 @@ export function repLogCard(data: {
 		icon: "repup",
 		title: "Punto de reputación otorgado",
 		body: [
-			field("user", "Ayudante", `<@${data.receiverId}> (${data.receiverName})`),
-			field("star", "Total", `**${data.points}**`),
+			field("Ayudante", `<@${data.receiverId}> (${data.receiverName})`),
+			field("Total", `**${data.points}**`),
 			data.newRoles.length > 0 &&
-				field("trophy", "Nuevo rango", data.newRoles.map((role) => `<@&${role}>`).join(", ")),
+				field("Nuevo rango", data.newRoles.map((role) => `<@&${role}>`).join(", ")),
 		],
-		footer: [`${emoji("mod")} ${data.giverName} (<@${data.giverId}>)`, timestamp()],
+		footer: [`Otorgado por ${data.giverName} (<@${data.giverId}>)`, timestamp()],
 	});
 }
 
@@ -895,12 +893,10 @@ export function systemStatsCard(
 		subtitle: `${stats.os.distro} ${stats.os.release} · encendido hace ${formatUptime(stats.os.uptime)}`,
 		body: [
 			field(
-				"cpu",
 				"CPU",
 				`${stats.cpu.brand} · ${stats.cpu.cores} núcleos\n${bar(stats.cpu.load, 100)} ${stats.cpu.load.toFixed(1)}% · ${stats.cpu.speed.toFixed(2)} GHz`,
 			),
 			field(
-				"ram",
 				"RAM",
 				`${formatBytes(stats.mem.used)} de ${formatBytes(stats.mem.total)}\n${bar(stats.mem.usedPercent, 100)} ${stats.mem.usedPercent.toFixed(1)}%`,
 			),
@@ -908,7 +904,6 @@ export function systemStatsCard(
 				.slice(0, 3)
 				.map((disk) =>
 					field(
-						"disk",
 						`Disco ${disk.mount}`,
 						`${formatBytes(disk.used)} de ${formatBytes(disk.size)}\n${bar(disk.use, 100)} ${disk.use.toFixed(1)}%`,
 					),
