@@ -1,5 +1,13 @@
-import { ActionRow, Button, Container, Section, Separator, TextDisplay, Thumbnail } from "seyfert";
-import { ButtonStyle, ComponentType, MessageFlags, Spacing } from "seyfert/lib/types";
+import {
+	type ActionRow,
+	type Button,
+	Container,
+	Section,
+	Separator,
+	TextDisplay,
+	Thumbnail,
+} from "seyfert";
+import { ComponentType, MessageFlags, Spacing } from "seyfert/lib/types";
 import { CONFIG, MOD_ACTION_LABELS } from "@/config";
 import type { ModActionType } from "@/core/types";
 import type { SecretFinding, SecretNotice } from "@/services/secretGuardService";
@@ -908,65 +916,39 @@ export function systemStatsCard(
 
 // ── Claves expuestas ──────────────────────────────────────────────────────
 
-function findingLine(finding: SecretFinding): string {
-	const where = finding.source ? ` · en \`${finding.source}\`` : "";
-	return `**${finding.label}** · \`${finding.masked}\`${where}\n-# ${finding.revokeHint}`;
-}
-
-/** Hasta 5 botones de enlace para revocar, uno por servicio. */
-function revokeRow(findings: readonly SecretFinding[]): ActionRow<Button> | null {
-	const seen = new Set<string>();
-	const buttons: Button[] = [];
-	for (const finding of findings) {
-		if (!finding.revokeUrl || seen.has(finding.revokeUrl) || buttons.length >= 5) continue;
-		seen.add(finding.revokeUrl);
-		buttons.push(
-			new Button()
-				.setStyle(ButtonStyle.Link)
-				.setURL(finding.revokeUrl)
-				.setLabel(`Revocar en ${finding.service ?? finding.label}`.slice(0, 80)),
-		);
-	}
-	return buttons.length > 0 ? new ActionRow<Button>().setComponents(buttons) : null;
-}
-
 const labels = (findings: readonly SecretFinding[]) => [...new Set(findings.map((f) => f.label))];
 
+/**
+ * Aviso al autor. Sencillo a propósito: no nombra servicios ni pone enlaces,
+ * porque no siempre se sabe de qué servicio es cada clave.
+ */
 export function secretLeakDMCard(data: {
 	channelId: string;
 	findings: readonly SecretFinding[];
-	hiddenContent: string;
 }): Card {
-	const row = revokeRow(data.findings);
-	const hidden = data.hiddenContent.trim();
+	const values = data.findings
+		.slice(0, 10)
+		.map((f) => `- \`${f.masked}\`${f.source ? ` en \`${f.source}\`` : ""}`);
 	return card({
 		color: COLORS.red,
 		icon: "key",
-		title: "Tus claves quedaron expuestas",
+		title: "Borré un mensaje tuyo",
 		body: [
-			`Borré tu mensaje en <#${data.channelId}> porque tenía datos que dan acceso a tus cuentas.`,
-			"**Revócalas ahora.** Aunque lo borré enseguida, alguien pudo verlo o copiarlo.",
+			`Tu mensaje en <#${data.channelId}> tenía claves o tokens a la vista.`,
+			"**Revócalos ahora y crea otros nuevos.** Aunque lo borré, alguien pudo copiarlos.",
 			"",
-			...data.findings.slice(0, 10).map(findingLine),
-			data.findings.length > 10 && `-# Y ${data.findings.length - 10} más.`,
-			hidden && "",
-			hidden && "**Tu mensaje sin las claves**",
-			hidden && quote(hidden, 1500),
+			...values,
+			data.findings.length > 10 && `- y ${data.findings.length - 10} más`,
 		],
-		rows: row ? [row] : [],
-		footer: ["No guardé tus claves: solo revisé el mensaje y lo descarté"],
 	});
 }
 
-export function secretLeakNoticeCard(userId: string, findings: readonly SecretFinding[]): Card {
+export function secretLeakNoticeCard(userId: string): Card {
 	return card({
 		color: COLORS.red,
 		icon: "key",
-		title: "Borré un mensaje con claves expuestas",
-		body: [
-			`<@${userId}> tu mensaje tenía: ${labels(findings).join(", ")}.`,
-			"No pude escribirte por MD. **Revócalas ahora**: alguien pudo verlas.",
-		],
+		title: "Borré un mensaje con claves a la vista",
+		body: [`<@${userId}> revoca ahora las claves o tokens que pegaste: alguien pudo copiarlos.`],
 		footer: ["Este aviso se borra en 20 segundos"],
 	});
 }

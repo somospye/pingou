@@ -1,7 +1,7 @@
 import { CONFIG } from "@/config";
 import type { Logger } from "@/core/logger";
 import type { AttachmentInfo, DiscordApi } from "@/core/ports";
-import { findSecrets, hideSecrets } from "@/core/security/secrets";
+import { findSecrets } from "@/core/security/secrets";
 import { secretLeakDMCard, secretLeakLogCard, secretLeakNoticeCard } from "@/discord/cards";
 
 export interface SecretFinding {
@@ -9,15 +9,10 @@ export interface SecretFinding {
 	masked: string;
 	/** Nombre del archivo donde apareció, o null si estaba en el mensaje. */
 	source: string | null;
-	service?: string;
-	revokeUrl?: string;
-	revokeHint: string;
 }
 
 export interface SecretScan {
 	findings: SecretFinding[];
-	/** El texto del mensaje con las claves tapadas. */
-	hiddenContent: string;
 }
 
 export type SecretNotice = "dm" | "channel" | "none";
@@ -117,9 +112,6 @@ export class SecretGuardService {
 			label: match.kind.label,
 			masked: match.masked,
 			source: null,
-			service: match.kind.service,
-			revokeUrl: match.kind.revokeUrl,
-			revokeHint: match.kind.revokeHint,
 		}));
 
 		const files = input.attachments.filter(isTextAttachment).slice(0, MAX_FILES);
@@ -131,13 +123,10 @@ export class SecretGuardService {
 					label: match.kind.label,
 					masked: match.masked,
 					source: file.filename,
-					service: match.kind.service,
-					revokeUrl: match.kind.revokeUrl,
-					revokeHint: match.kind.revokeHint,
 				});
 			}
 		}
-		return { findings, hiddenContent: hideSecrets(input.content, matches) };
+		return { findings };
 	}
 
 	private async download(url: string): Promise<string | null> {
@@ -166,17 +155,13 @@ export class SecretGuardService {
 		let notice: SecretNotice = "none";
 		try {
 			await this.discord.sendDM(data.userId, {
-				...secretLeakDMCard({
-					channelId: data.channelId,
-					findings: data.scan.findings,
-					hiddenContent: data.scan.hiddenContent,
-				}),
+				...secretLeakDMCard({ channelId: data.channelId, findings: data.scan.findings }),
 			});
 			notice = "dm";
 		} catch {
 			try {
 				const sent = await this.discord.sendMessage(data.channelId, {
-					...secretLeakNoticeCard(data.userId, data.scan.findings),
+					...secretLeakNoticeCard(data.userId),
 					allowed_mentions: { users: [data.userId] },
 				});
 				notice = "channel";

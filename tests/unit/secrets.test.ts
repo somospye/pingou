@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
 	findSecrets,
-	hideSecrets,
 	looksLikePlaceholder,
 	maskSecret,
 	shannonEntropy,
@@ -71,12 +70,11 @@ describe("secret detection", () => {
 		expect(found[0]?.kind.label).toBe("Token de bot de Discord");
 	});
 
-	test("masking and hiding never reveal the value", () => {
+	test("masking never reveals the value", () => {
 		const token = fakeSecrets["Token de GitHub"]?.() ?? "";
 		const text = `usa ${token} para el deploy`;
 		const found = findSecrets(text);
 		expect(found[0]?.masked).toBe(`${token.slice(0, 4)}…${token.slice(-4)}`);
-		expect(hideSecrets(text, found)).toBe("usa [clave borrada] para el deploy");
 		expect(maskSecret("corto")).toBe("…");
 	});
 
