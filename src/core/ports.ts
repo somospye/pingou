@@ -22,6 +22,7 @@ export interface ChannelInfo {
 	ownerId?: string;
 	isThread: boolean;
 	isForum: boolean;
+	nsfw?: boolean;
 }
 
 export interface AttachmentInfo {
@@ -40,6 +41,11 @@ export interface MessageInfo {
 	authorName: string;
 	attachments: AttachmentInfo[];
 	url: string;
+	authorAvatar?: string;
+	authorBot?: boolean;
+	createdAt?: Date;
+	/** Mensaje al que responde, si es una respuesta. */
+	reference?: { authorName: string; content: string } | null;
 }
 
 export type WritePayload = Record<string, unknown>;
@@ -71,5 +77,12 @@ export interface DiscordApi {
 	listRoles(guildId: string): Promise<Array<{ id: string; name: string }>>;
 	createRole(guildId: string, name: string, reason?: string): Promise<{ id: string }>;
 	fetchChannel(channelId: string): Promise<ChannelInfo | null>;
-	fetchMessage(channelId: string, messageId: string): Promise<MessageInfo | null>;
+	/** `fresh` ignora la caché (por ejemplo, para leer las reacciones actuales). */
+	fetchMessage(channelId: string, messageId: string, fresh?: boolean): Promise<MessageInfo | null>;
+	/** Quiénes reaccionaron con `emoji` (hasta 100). */
+	fetchReactionUsers(
+		channelId: string,
+		messageId: string,
+		emoji: string,
+	): Promise<Array<{ id: string; bot: boolean }>>;
 }

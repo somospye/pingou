@@ -12,7 +12,6 @@ import guildMemberAdd from "@/events/guildMemberAdd";
 import { handleAdGuard } from "@/events/messageCreate/adGuard";
 import { handleAiMention } from "@/events/messageCreate/aiMention";
 import messageDelete from "@/events/messageDelete";
-import { handleStarboard } from "@/events/messageReactionAdd/starboard";
 import threadCreate from "@/events/threadCreate";
 import { componentContext, FakeClient } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
@@ -122,41 +121,6 @@ describe("failure paths", () => {
 		await handleAdGuard(message as never, client.asClient());
 		const handled = await handleAdGuard(message as never, client.asClient());
 		expect(handled).toBe(true);
-	});
-
-	test("starboard survives write/edit/delete failures", async () => {
-		const client = {
-			messages: {
-				fetch: async () => ({
-					id: "m9",
-					channelId: "c1",
-					url: "https://discord.com/x",
-					content: "hola",
-					author: { toString: () => "<@a>" },
-					attachments: [],
-					reactions: [{ emoji: { name: CONFIG.EMOJIS.STAR }, count: 3 }],
-				}),
-				write: async () => {
-					throw new Error("cannot post");
-				},
-				edit: async () => {
-					throw new Error("cannot edit");
-				},
-				delete: async () => {
-					throw new Error("cannot delete");
-				},
-			},
-		};
-		await handleStarboard(
-			{ emoji: { name: CONFIG.EMOJIS.STAR, id: null }, messageId: "m9", channelId: "c1" },
-			client as never,
-		);
-		await runtime.repos.community.setStarboard("m9", "s9", "c1");
-		await handleStarboard(
-			{ emoji: { name: CONFIG.EMOJIS.STAR, id: null }, messageId: "m9", channelId: "c1" },
-			client as never,
-		);
-		expect(true).toBe(true);
 	});
 
 	test("movePostVote survives a failed move", async () => {

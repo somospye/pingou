@@ -27,6 +27,9 @@ export class FakeDiscord implements DiscordApi {
 	invites = new Map<string, InviteInfo[]>();
 	channels = new Map<string, ChannelInfo>();
 	discordMessages = new Map<string, MessageInfo>();
+	reactionUsers = new Map<string, Array<{ id: string; bot: boolean }>>();
+	edits: Array<{ channelId: string; messageId: string; payload: WritePayload }> = [];
+	deleted: Array<{ channelId: string; messageId: string }> = [];
 	guildNames = new Map<string, string>();
 	roleList: Array<{ id: string; name: string }> = [];
 	createdRoles: Array<{ guildId: string; name: string; id: string }> = [];
@@ -37,17 +40,17 @@ export class FakeDiscord implements DiscordApi {
 		return { id: `msg-${this.messageCounter++}` };
 	}
 
-	async editMessage(
-		_channelId: string,
-		_messageId: string,
-		_payload: WritePayload,
-	): Promise<void> {}
+	async editMessage(channelId: string, messageId: string, payload: WritePayload): Promise<void> {
+		this.edits.push({ channelId, messageId, payload });
+	}
 
 	async timeoutMember(guildId: string, userId: string, durationMs: number | null): Promise<void> {
 		this.timeouts.push({ guildId, userId, durationMs });
 	}
 
-	async deleteMessage(_channelId: string, _messageId: string): Promise<void> {}
+	async deleteMessage(channelId: string, messageId: string): Promise<void> {
+		this.deleted.push({ channelId, messageId });
+	}
 
 	async sendDM(userId: string, payload: WritePayload): Promise<void> {
 		this.dms.push({ userId, payload });
@@ -93,6 +96,13 @@ export class FakeDiscord implements DiscordApi {
 
 	async fetchMessage(_channelId: string, messageId: string): Promise<MessageInfo | null> {
 		return this.discordMessages.get(messageId) ?? null;
+	}
+
+	async fetchReactionUsers(
+		_channelId: string,
+		messageId: string,
+	): Promise<Array<{ id: string; bot: boolean }>> {
+		return this.reactionUsers.get(messageId) ?? [];
 	}
 
 	async listRoles(): Promise<Array<{ id: string; name: string }>> {

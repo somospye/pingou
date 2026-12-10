@@ -6,6 +6,8 @@ import { forumPostDeletedCard } from "@/discord/cards";
 export default createEvent({
 	data: { once: false, name: "messageDelete" },
 	async run(message, client) {
+		// Si el mensaje estaba en el starboard, su entrada se borra también
+		await getRuntime().services.starboard.remove(message.id);
 		if (message.id !== message.channelId) return;
 		const channel = await client.channels.fetch(message.channelId).catch(() => null);
 		if (!channel?.isThread()) return;

@@ -1,6 +1,17 @@
-import { ActionRow, Button, Container, Section, Separator, TextDisplay, Thumbnail } from "seyfert";
+import {
+	ActionRow,
+	Button,
+	Container,
+	MediaGallery,
+	MediaGalleryItem,
+	Section,
+	Separator,
+	TextDisplay,
+	Thumbnail,
+} from "seyfert";
 import { ButtonStyle, ComponentType, MessageFlags, Spacing } from "seyfert/lib/types";
 import { CONFIG, MOD_ACTION_LABELS } from "@/config";
+import type { MessageInfo } from "@/core/ports";
 import type { ModActionType } from "@/core/types";
 import type { SecretFinding, SecretNotice } from "@/services/secretGuardService";
 import { formatDurationForModEmbed } from "@/utils/duration";
@@ -1204,4 +1215,75 @@ export function closeCardJson(
 					}
 				: component,
 		);
+}
+
+// ── Starboard ─────────────────────────────────────────────────────────────
+
+const IMAGE = /\.(png|jpe?g|gif|webp|avif)$/i;
+
+const starTier = (count: number) =>
+	count >= 20 ? "✨" : count >= 10 ? "💫" : count >= 5 ? "🌟" : "⭐";
+
+/**
+ * Entrada del starboard: autor con su avatar, el texto, a qué respondía,
+ * las imágenes en galería, el resto de archivos por nombre y un botón para
+ * ir al mensaje. El emoji sube con las estrellas: ⭐ → 🌟 → 💫 → ✨.
+ */
+export function starboardCard(data: {
+	count: number;
+	guildId: string;
+	message: MessageInfo;
+}): Card {
+	const { message } = data;
+	const header = [
+		`${starTier(data.count)} **${data.count}** · <@${message.authorId}> en <#${message.channelId}>`,
+		message.reference &&
+			`-# Respondiendo a **${message.reference.authorName}**: ${truncate(message.reference.content.replace(/\s+/g, " "), 120) || "(sin texto)"}`,
+	];
+	const text = message.content.trim() ? truncate(message.content, 3000) : "-# (sin texto)";
+	const texts = [new TextDisplay().setContent(join(header)), new TextDisplay().setContent(text)];
+
+	const container = new Container().setColor(COLORS.gold);
+	container.addComponents(
+		message.authorAvatar
+			? new Section()
+					.addComponents(...texts)
+					.setAccessory(new Thumbnail().setMedia(message.authorAvatar))
+			: (texts[0] as TextDisplay),
+	);
+	if (!message.authorAvatar) container.addComponents(texts[1] as TextDisplay);
+
+	const isImage = (file: MessageInfo["attachments"][number]) =>
+		file.contentType?.startsWith("image/") || IMAGE.test(file.filename);
+	const images = message.attachments.filter(isImage).slice(0, 10);
+	if (images.length > 0) {
+		container.addComponents(
+			new MediaGallery().addItems(
+				...images.map((file) =>
+					new MediaGalleryItem()
+						.setMedia(file.url)
+						.setSpoiler(file.filename.startsWith("SPOILER_")),
+				),
+			),
+		);
+	}
+	const files = message.attachments.filter((file) => !isImage(file));
+	if (files.length > 0) {
+		container.addComponents(
+			new TextDisplay().setContent(
+				`-# Archivos: ${files.map((file) => `\`${file.filename}\``).join(", ")}`,
+			),
+		);
+	}
+
+	container.addComponents(
+		new Separator().setDivider(true).setSpacing(Spacing.Small),
+		new TextDisplay().setContent(
+			`-# ${message.createdAt ? timestamp(message.createdAt) : ""}`.trim(),
+		),
+		new ActionRow<Button>().setComponents([
+			new Button().setStyle(ButtonStyle.Link).setURL(message.url).setLabel("Ir al mensaje"),
+		]),
+	);
+	return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }

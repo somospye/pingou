@@ -15,7 +15,6 @@ import { silentLogger } from "@/core/logger";
 import { CUSTOM_IDS } from "@/discord/customIds";
 import { handleAiMention } from "@/events/messageCreate/aiMention";
 import messageDelete from "@/events/messageDelete";
-import { handleStarboard } from "@/events/messageReactionAdd/starboard";
 import { commandContext, componentContext, FakeClient, modalContext } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
 import { FakeDiscord } from "../helpers/fakes";
@@ -260,46 +259,6 @@ describe("more handlers", () => {
 		};
 		await handleAiMention(cooled as never, client.asClient());
 		expect(wait).toContain("Dejame pensar");
-	});
-
-	test("starboard edits existing entries and ignores deleted originals", async () => {
-		await runtime.repos.community.setStarboard("m2", "starboard2", "c1");
-		const edits: unknown[] = [];
-		const client = {
-			messages: {
-				fetch: async () => ({
-					id: "m2",
-					channelId: "c1",
-					url: "https://discord.com/x",
-					content: "hola",
-					author: { toString: () => "<@a>" },
-					attachments: [],
-					reactions: [{ emoji: { name: CONFIG.EMOJIS.STAR }, count: 4 }],
-				}),
-				write: async () => ({ id: "x" }),
-				edit: async (...args: unknown[]) => {
-					edits.push(args);
-				},
-				delete: async () => {},
-			},
-		};
-		await handleStarboard(
-			{ emoji: { name: CONFIG.EMOJIS.STAR, id: null }, messageId: "m2", channelId: "c1" },
-			client as never,
-		);
-		expect(edits).toHaveLength(1);
-
-		const failing = {
-			messages: {
-				fetch: async () => {
-					throw new Error("gone");
-				},
-			},
-		};
-		await handleStarboard(
-			{ emoji: { name: CONFIG.EMOJIS.STAR, id: null }, messageId: "m3", channelId: "c1" },
-			failing as never,
-		);
 	});
 
 	test("messageDelete ignores non-starter messages", async () => {
