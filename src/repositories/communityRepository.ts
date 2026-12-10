@@ -7,6 +7,7 @@ import {
 	deletedForumPosts,
 	pendingPostMoves,
 	starboardPosts,
+	suggestions,
 } from "@/database/schema/community";
 
 export interface AdPostRow {
@@ -31,6 +32,14 @@ export interface PendingMoveRow {
 	reason: string;
 	initiatorId: string;
 	voterIds: string[];
+	createdAt: Date;
+}
+
+export interface SuggestionRow {
+	messageId: string;
+	channelId: string;
+	userId: string;
+	content: string;
 	createdAt: Date;
 }
 
@@ -207,5 +216,39 @@ export class CommunityRepository {
 		await this.db
 			.delete(starboardPosts)
 			.where(eq(starboardPosts.originalMessageId, originalMessageId));
+	}
+
+	// -- suggestions ---------------------------------------------------------
+
+	async createSuggestion(data: {
+		messageId: string;
+		channelId: string;
+		userId: string;
+		content: string;
+	}): Promise<void> {
+		await this.db.insert(suggestions).values(data).onConflictDoNothing();
+	}
+
+	/** Sugerencias del usuario, de la más nueva a la más vieja. */
+	async findSuggestionsByUser(userId: string, limit: number): Promise<SuggestionRow[]> {
+		return this.db
+			.select()
+			.from(suggestions)
+			.where(eq(suggestions.userId, userId))
+			.orderBy(desc(suggestions.createdAt))
+			.limit(limit);
+	}
+
+	async findSuggestion(messageId: string): Promise<SuggestionRow | null> {
+		const [row] = await this.db
+			.select()
+			.from(suggestions)
+			.where(eq(suggestions.messageId, messageId))
+			.limit(1);
+		return row ?? null;
+	}
+
+	async deleteSuggestion(messageId: string): Promise<void> {
+		await this.db.delete(suggestions).where(eq(suggestions.messageId, messageId));
 	}
 }

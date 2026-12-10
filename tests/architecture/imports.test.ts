@@ -13,6 +13,8 @@ const COMPONENT_IDS: Record<string, string> = {
 	aiSourceButton: CUSTOM_IDS.aiSources("abcdef12"),
 	bumpRoleButton: CUSTOM_IDS.bumpToggle,
 	casePagination: CUSTOM_IDS.caseNext(USER, 2),
+	deleteSuggestionButton: CUSTOM_IDS.suggestionDeleteConfirm(USER),
+	deleteSuggestionModal: CUSTOM_IDS.suggestionDeleteModal,
 	jobButtons: CUSTOM_IDS.jobApprove(USER),
 	jobModal: CUSTOM_IDS.jobModal,
 	movePostVoteButton: CUSTOM_IDS.moveVote,
@@ -97,6 +99,6 @@ describe("architecture", () => {
 			expect(instance.filter({ customId: "no-such-id" }), `${name} accepts a stranger`).toBe(false);
 			seen.add(name);
 		}
-		expect(seen.size).toBeGreaterThanOrEqual(12);
+		expect(seen.size).toBeGreaterThanOrEqual(14);
 	});
 });
