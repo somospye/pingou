@@ -223,33 +223,38 @@ describe("scam guard", () => {
 		expect(JSON.stringify(alert?.payload)).toContain("Borrar y silenciar");
 	});
 
-	test("staff messages are only reported in moderation, never deleted or muted", async () => {
-		const timeoutsBefore = discord.timeouts.length;
-		const staff = fakeMessage(`https://${SCAM}`, {
-			member: { roles: { keys: [CONFIG.ROLES.ADMIN] } },
+	test("someone the bot cannot mute: deleted, warned by DM and reported, without a case", async () => {
+		const original = discord.timeoutMember.bind(discord);
+		discord.timeoutMember = async () => {
+			throw new Error("Missing Permissions");
+		};
+		const owner = "888888888888888888";
+		const { message, wasDeleted } = fakeMessage(`https://${SCAM}`, {
+			author: { id: owner, username: "dueño", bot: false, avatarURL: () => undefined },
 		});
-		expect(await handleScamGuard(staff.message as never, client)).toBe(false);
-		expect(staff.wasDeleted()).toBe(false);
-		let report = discord.messages.filter((m) => m.channelId === CONFIG.CHANNELS.MOD_LOG).at(-1);
-		expect(text(report?.payload)).toContain("Enlace de estafa de alguien del staff");
-		expect(text(report?.payload)).toContain(SCAM);
-		expect(JSON.stringify(report?.payload)).not.toContain('"style":4');
+		expect(await handleScamGuard(message as never, client)).toBe(true);
+		discord.timeoutMember = original;
 
-		const suspect = fakeMessage("free nitro https://disc0rd-gift.xyz", {
+		expect(wasDeleted()).toBe(true);
+		expect(await runtime.repos.moderation.findByTargetUser(owner, GUILD)).toEqual([]);
+		const report = discord.messages.filter((m) => m.channelId === CONFIG.CHANNELS.MOD_LOG).at(-1);
+		expect(text(report?.payload)).toContain("Borré un enlace de estafa");
+		expect(text(report?.payload)).toContain("No lo pude silenciar");
+		const dm = discord.dms.at(-1);
+		expect(dm?.userId).toBe(owner);
+		expect(text(dm?.payload)).toContain("Borramos un enlace de estafa de tu cuenta");
+		expect(JSON.stringify(dm?.payload)).not.toContain("scam-appeal");
+	});
+
+	test("a moderator the bot can mute is treated like anyone", async () => {
+		const mod = "666666666666666666";
+		const { message } = fakeMessage(`https://${SCAM}`, {
+			author: { id: mod, username: "mod", bot: false, avatarURL: () => undefined },
 			member: { roles: { keys: [CONFIG.ROLES.MODERATOR] } },
 		});
-		await handleScamGuard(suspect.message as never, client);
-		report = discord.messages.filter((m) => m.channelId === CONFIG.CHANNELS.MOD_LOG).at(-1);
-		expect(text(report?.payload)).toContain("Mensaje sospechoso de alguien del staff");
-		expect(text(report?.payload)).toContain("parece imitar a Discord");
-		expect(discord.timeouts.length).toBe(timeoutsBefore);
-
-		const clean = fakeMessage("lee https://discordjs.guide", {
-			member: { roles: { keys: [CONFIG.ROLES.ADMIN] } },
-		});
-		const before = discord.messages.length;
-		await handleScamGuard(clean.message as never, client);
-		expect(discord.messages.length).toBe(before);
+		expect(await handleScamGuard(message as never, client)).toBe(true);
+		expect(discord.timeouts.at(-1)).toMatchObject({ userId: mod, durationMs: 7 * 86_400_000 });
+		expect(await runtime.repos.moderation.findByTargetUser(mod, GUILD)).toHaveLength(1);
 	});
 
 	test("staff channels, bots and messages without the intent are skipped", async () => {
@@ -374,6 +379,15 @@ describe("scam guard", () => {
 		await new ScamSuspectButtons().run(remove.ctx);
 		expect(discord.timeouts.at(-1)).toMatchObject({ userId: ids[2], durationMs: 7 * 86_400_000 });
 		expect(JSON.stringify(remove.calls.updates[0])).toContain("Borrado y silenciado por");
+
+		const original = discord.timeoutMember.bind(discord);
+		discord.timeoutMember = async () => {
+			throw new Error("Missing Permissions");
+		};
+		const unmutable = componentContext(CUSTOM_IDS.scamSuspectDelete(...ids), { message });
+		await new ScamSuspectButtons().run(unmutable.ctx);
+		discord.timeoutMember = original;
+		expect(JSON.stringify(unmutable.calls.updates[0])).toContain("no se pudo silenciar");
 
 		const ignore = componentContext(CUSTOM_IDS.scamSuspectIgnore(...ids), { message });
 		await new ScamSuspectButtons().run(ignore.ctx);

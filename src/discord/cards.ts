@@ -1050,40 +1050,40 @@ export function scamSuspectCard(data: {
 	});
 }
 
+/** MD cuando el bot borró un enlace de estafa pero no pudo silenciar al autor. */
+export function scamWarningDMCard(data: { guildName: string; detail: string }): Card {
+	return card({
+		color: COLORS.red,
+		icon: "trash",
+		title: "Borramos un enlace de estafa de tu cuenta",
+		body: [
+			`Tu cuenta mandó un enlace de estafa (${data.detail}) en ${data.guildName} y borramos el mensaje.`,
+			"Lo más probable es que alguien haya entrado a tu cuenta. **Cambia tu contraseña, cierra sesión en todos los dispositivos y activa la verificación en dos pasos.**",
+		],
+	});
+}
+
 /**
- * Enlace de estafa o mensaje sospechoso de alguien del staff: solo se
- * reporta en moderación (puede ser una cuenta robada), sin borrar ni silenciar.
+ * Aviso a moderación cuando se borró un enlace de estafa de alguien que el
+ * bot no puede silenciar (dueño, administradores o un rol más alto).
  */
-export function scamStaffCard(data: {
-	guildId: string;
-	channelId: string;
-	messageId: string;
+export function scamUnmutedCard(data: {
 	userId: string;
 	userTag: string;
-	content: string;
-	domain?: string;
-	reasons?: string[];
+	channelId: string;
+	detail: string;
 }): Card {
-	const url = `https://discord.com/channels/${data.guildId}/${data.channelId}/${data.messageId}`;
 	return card({
 		color: COLORS.orange,
-		icon: "report",
-		title: data.domain
-			? "Enlace de estafa de alguien del staff"
-			: "Mensaje sospechoso de alguien del staff",
+		icon: "trash",
+		title: "Borré un enlace de estafa",
 		body: [
 			field("Autor", `${data.userTag} (<@${data.userId}>)`),
-			field("Canal", `<#${data.channelId}> · [Ir al mensaje](${url})`),
-			data.domain && field("Dominio", `\`${data.domain}\``),
-			...(data.reasons?.length
-				? ["", "**Por qué**", ...data.reasons.slice(0, 6).map((reason) => `- ${reason}`)]
-				: []),
-			"",
-			"**Mensaje**",
-			quote(data.content, 800),
+			field("Canal", `<#${data.channelId}>`),
+			field("Enlace", `\`${data.detail}\``),
 		],
 		footer: [
-			"No se borró ni se silenció porque es del staff. Revisa si le robaron la cuenta",
+			"No lo pude silenciar: tiene más permisos que el bot. Revisa si le robaron la cuenta",
 			timestamp(),
 		],
 	});

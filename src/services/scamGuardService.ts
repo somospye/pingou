@@ -12,8 +12,9 @@ import {
 	appealResultDMCard,
 	appealReviewCard,
 	scamDMCard,
-	scamStaffCard,
 	scamSuspectCard,
+	scamUnmutedCard,
+	scamWarningDMCard,
 } from "@/discord/cards";
 import type { CooldownRepository } from "@/repositories/cooldownRepository";
 import type { ModerationRepository } from "@/repositories/moderationRepository";
@@ -27,6 +28,12 @@ export type ScamVerdict =
 	| { kind: "suspect"; reasons: string[] };
 
 export type AppealResult = "sent" | "duplicate" | "not-found";
+
+/** `caseId` es null si no se pudo silenciar (el autor tiene más permisos que el bot). */
+export interface PunishResult {
+	muted: boolean;
+	caseId: number | null;
+}
 
 const MAX_SHORT_LINKS = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -130,10 +137,13 @@ export class ScamGuardService {
 
 	/**
 	 * Silencia MUTE_DAYS al autor, registra el caso y le manda un MD con el
-	 * botón para apelar. Devuelve el número de caso.
+	 * botón para apelar. Si el bot no puede silenciarlo (dueño, administradores
+	 * o un rol más alto), no hay caso: le avisa por MD y lo reporta en
+	 * moderación.
 	 */
 	async punish(data: {
 		guildId: string;
+		channelId: string;
 		userId: string;
 		userTag: string;
 		userAvatar?: string;
@@ -141,11 +151,30 @@ export class ScamGuardService {
 		detail: string;
 		moderatorId: string;
 		moderatorTag: string;
-	}): Promise<number> {
+	}): Promise<PunishResult> {
 		const durationMs = CONFIG.SCAM_GUARD.MUTE_DAYS * DAY_MS;
-		await this.discord
-			.timeoutMember(data.guildId, data.userId, durationMs, data.reason)
-			.catch((error) => this.logger.warn({ error }, "failed to timeout scam sender"));
+		const guildName = await this.discord.fetchGuildName(data.guildId).catch(() => "el servidor");
+		try {
+			await this.discord.timeoutMember(data.guildId, data.userId, durationMs, data.reason);
+		} catch (error) {
+			this.logger.info({ error, userId: data.userId }, "scam sender cannot be muted");
+			await this.discord
+				.sendMessage(CONFIG.CHANNELS.MOD_LOG, {
+					...scamUnmutedCard({
+						userId: data.userId,
+						userTag: data.userTag,
+						channelId: data.channelId,
+						detail: data.detail,
+					}),
+				})
+				.catch((sendError) =>
+					this.logger.error({ error: sendError }, "failed to report unmuted scam"),
+				);
+			await this.discord
+				.sendDM(data.userId, { ...scamWarningDMCard({ guildName, detail: data.detail }) })
+				.catch(() => {});
+			return { muted: false, caseId: null };
+		}
 
 		const row = await this.moderationRepo.create({
 			type: "mute",
@@ -169,7 +198,6 @@ export class ScamGuardService {
 			targetAvatar: data.userAvatar,
 		});
 
-		const guildName = await this.discord.fetchGuildName(data.guildId).catch(() => "el servidor");
 		await this.discord
 			.sendDM(data.userId, {
 				...scamDMCard({
@@ -181,7 +209,7 @@ export class ScamGuardService {
 				}),
 			})
 			.catch(() => this.logger.info({ userId: data.userId }, "scam sender has DMs closed"));
-		return row.id;
+		return { muted: true, caseId: row.id };
 	}
 
 	/** Aviso al staff con el mensaje y botones para borrar y silenciar o ignorar. */
@@ -197,33 +225,6 @@ export class ScamGuardService {
 		await this.discord
 			.sendMessage(CONFIG.CHANNELS.REPORTS, { ...scamSuspectCard(data) })
 			.catch((error) => this.logger.error({ error }, "failed to alert suspicious message"));
-	}
-
-	/** Mensaje del staff con un enlace de estafa o sospechoso: solo se reporta en moderación. */
-	async reportStaff(data: {
-		guildId: string;
-		channelId: string;
-		messageId: string;
-		userId: string;
-		userTag: string;
-		content: string;
-		verdict: Exclude<ScamVerdict, { kind: "clean" }>;
-	}): Promise<void> {
-		const { verdict, ...message } = data;
-		await this.discord
-			.sendMessage(CONFIG.CHANNELS.MOD_LOG, {
-				...scamStaffCard({
-					...message,
-					domain:
-						verdict.kind === "scam"
-							? verdict.via
-								? `${verdict.domain} detrás de ${verdict.via}`
-								: verdict.domain
-							: undefined,
-					reasons: verdict.kind === "suspect" ? verdict.reasons : undefined,
-				}),
-			})
-			.catch((error) => this.logger.error({ error }, "failed to report staff scam message"));
 	}
 
 	/** Manda la apelación al staff. Una sola apelación por caso. */

@@ -39,8 +39,9 @@ export default class ScamSuspectButtons extends ComponentCommand {
 				ctx.guildId ?? CONFIG.GUILD_ID,
 				parsed.userId,
 			);
-			const caseId = await runtime.services.scamGuard.punish({
+			const result = await runtime.services.scamGuard.punish({
 				guildId: ctx.guildId ?? CONFIG.GUILD_ID,
+				channelId: parsed.channelId,
 				userId: parsed.userId,
 				userTag: member?.username ?? parsed.userId,
 				userAvatar: member?.avatarUrl,
@@ -49,7 +50,9 @@ export default class ScamSuspectButtons extends ComponentCommand {
 				moderatorId: ctx.author.id,
 				moderatorTag: ctx.author.username,
 			});
-			line = `Borrado y silenciado por <@${ctx.author.id}> · caso #${caseId} · ${timestamp()}`;
+			line = result.muted
+				? `Borrado y silenciado por <@${ctx.author.id}> · caso #${result.caseId} · ${timestamp()}`
+				: `Borrado por <@${ctx.author.id}> · no se pudo silenciar: tiene más permisos que el bot · ${timestamp()}`;
 			color = COLORS.red;
 		}
 		const raw = (ctx.message.components ?? []).map((c) => c.toJSON()) as unknown as RawComponent[];

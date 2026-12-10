@@ -2,14 +2,12 @@ import type { Message, UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
 
-const STAFF_ROLES = [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER];
-
 /**
  * Anti-estafas. Un enlace de la lista de estafas se borra y el autor queda
  * silenciado con un MD para apelar; un mensaje sospechoso se avisa al staff.
- * Si el autor es del staff no se borra ni se silencia: solo se reporta en
- * moderación, por si le robaron la cuenta. Los canales del staff quedan fuera
- * porque ahí se habla de estafas para avisar.
+ * Si el bot no puede silenciar al autor (dueño, administradores o un rol más
+ * alto), el mensaje se borra igual y se reporta en moderación. Los canales
+ * del staff quedan fuera porque ahí se habla de estafas para avisar.
  * Necesita Message Content. Devuelve true si borró el mensaje.
  */
 export async function handleScamGuard(message: Message, client: UsingClient): Promise<boolean> {
@@ -18,8 +16,6 @@ export async function handleScamGuard(message: Message, client: UsingClient): Pr
 	if (!message.content) return false;
 	const staffChannels: readonly string[] = [CONFIG.CHANNELS.REPORTS, CONFIG.CHANNELS.MOD_LOG];
 	if (staffChannels.includes(message.channelId)) return false;
-	const roles = message.member?.roles.keys ?? [];
-	const isStaff = STAFF_ROLES.some((role) => roles.includes(role));
 
 	const verdict = await runtime.services.scamGuard.analyze({
 		content: message.content,
@@ -27,25 +23,13 @@ export async function handleScamGuard(message: Message, client: UsingClient): Pr
 	});
 	if (verdict.kind === "clean") return false;
 
-	if (isStaff) {
-		await runtime.services.scamGuard.reportStaff({
-			guildId: message.guildId,
-			channelId: message.channelId,
-			messageId: message.id,
-			userId: message.author.id,
-			userTag: message.author.username,
-			content: message.content,
-			verdict,
-		});
-		return false;
-	}
-
 	if (verdict.kind === "scam") {
 		await message
 			.delete("Enlace de estafa")
 			.catch((error) => runtime.logger.warn({ error }, "failed to delete scam message"));
 		await runtime.services.scamGuard.punish({
 			guildId: message.guildId,
+			channelId: message.channelId,
 			userId: message.author.id,
 			userTag: message.author.username,
 			userAvatar: message.author.avatarURL?.(),
