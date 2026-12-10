@@ -103,8 +103,9 @@ describe("secret guard", () => {
 		const dm = discord.dms.at(-1);
 		expect(dm?.userId).toBe("leaker");
 		const dmText = text(dm?.payload);
-		expect(dmText).toContain("Borré un mensaje tuyo");
-		expect(dmText).toContain("Revócalos ahora");
+		expect(dmText).toContain("Revoca tus claves ahora");
+		expect(dmText).toContain("alguien pudo copiarlos antes");
+		expect(dmText).toContain("solo si confías en esa persona");
 		expect(dmText).toContain(`${token.slice(0, 4)}…${token.slice(-4)}`);
 		expect(JSON.stringify(dm?.payload)).not.toContain(token);
 		// Sin enlaces ni botones: no siempre se sabe de qué servicio es la clave
@@ -130,7 +131,7 @@ describe("secret guard", () => {
 
 		const notice = discord.messages.filter((entry) => entry.channelId === "channel").at(-1);
 		expect(text(notice?.payload)).toContain("<@leaker>");
-		expect(text(notice?.payload)).toContain("revoca ahora");
+		expect(text(notice?.payload)).toContain("revoca las claves o tokens que pegaste");
 		expect(notice?.payload.allowed_mentions).toEqual({ users: ["leaker"] });
 		const log = discord.messages
 			.filter((entry) => entry.channelId === CONFIG.CHANNELS.MOD_LOG)

@@ -932,13 +932,15 @@ export function secretLeakDMCard(data: {
 	return card({
 		color: COLORS.red,
 		icon: "key",
-		title: "Borré un mensaje tuyo",
+		title: "Revoca tus claves ahora",
 		body: [
-			`Tu mensaje en <#${data.channelId}> tenía claves o tokens a la vista.`,
-			"**Revócalos ahora y crea otros nuevos.** Aunque lo borré, alguien pudo copiarlos.",
+			`Compartiste claves o tokens en <#${data.channelId}>. Ya borré el mensaje, pero alguien pudo copiarlos antes. **Revócalos y crea otros.**`,
 			"",
 			...values,
 			data.findings.length > 10 && `- y ${data.findings.length - 10} más`,
+		],
+		footer: [
+			"Si tienes que pasarle una clave a alguien, mándasela por MD y solo si confías en esa persona.",
 		],
 	});
 }
@@ -948,7 +950,7 @@ export function secretLeakNoticeCard(userId: string): Card {
 		color: COLORS.red,
 		icon: "key",
 		title: "Borré un mensaje con claves a la vista",
-		body: [`<@${userId}> revoca ahora las claves o tokens que pegaste: alguien pudo copiarlos.`],
+		body: [`<@${userId}>, revoca las claves o tokens que pegaste. Alguien pudo copiarlos.`],
 		footer: ["Este aviso se borra en 20 segundos"],
 	});
 }
