@@ -140,7 +140,7 @@ describe("repositories", () => {
 			userId: "u",
 			channelId: "c",
 			contentHash: "h",
-			normalizedContent: "hola",
+			wordHashes: "a1b2c3d4e5f60718",
 		});
 		expect(await community.findRecentAdPosts("u", "c", new Date(Date.now() - 1000))).toHaveLength(
 			1,

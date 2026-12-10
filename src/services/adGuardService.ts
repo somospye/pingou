@@ -1,13 +1,24 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { CONFIG } from "@/config";
 import type { Clock } from "@/core/clock";
 import type { AdPostRow, CommunityRepository } from "@/repositories/communityRepository";
 
+/**
+ * Detecta publicidad repetida en los canales de autopromoción. No guarda el
+ * texto: cada palabra se guarda como un hash con clave (HMAC), así que la
+ * base no permite recuperar las publicaciones ni adivinarlas probando un
+ * diccionario, y la similitud se calcula igual sobre los hashes.
+ */
 export class AdGuardService {
+	private readonly key: Buffer;
+
 	constructor(
 		private readonly repo: CommunityRepository,
 		private readonly clock: Clock,
-	) {}
+		secret: string,
+	) {
+		this.key = createHash("sha256").update(`ad-guard:${secret}`).digest();
+	}
 
 	normalize(content: string): string {
 		return content
@@ -21,7 +32,15 @@ export class AdGuardService {
 	}
 
 	hash(normalized: string): string {
-		return createHash("sha256").update(normalized).digest("hex");
+		return createHmac("sha256", this.key).update(normalized).digest("hex");
+	}
+
+	/** Cada palabra distinta como hash con clave, separadas por espacios. */
+	wordHashes(normalized: string): string {
+		const words = new Set(normalized.split(" ").filter(Boolean));
+		return [...words]
+			.map((word) => createHmac("sha256", this.key).update(word).digest("hex").slice(0, 16))
+			.join(" ");
 	}
 
 	jaccardSimilarity(a: string, b: string): number {
@@ -42,12 +61,12 @@ export class AdGuardService {
 		);
 		const recent = await this.repo.findRecentAdPosts(userId, channelId, since);
 		const hash = this.hash(normalized);
+		const words = this.wordHashes(normalized);
 		return (
 			recent.find(
 				(post) =>
 					post.contentHash === hash ||
-					this.jaccardSimilarity(normalized, post.normalizedContent) >=
-						CONFIG.AD_GUARD.SIMILARITY_THRESHOLD,
+					this.jaccardSimilarity(words, post.wordHashes) >= CONFIG.AD_GUARD.SIMILARITY_THRESHOLD,
 			) ?? null
 		);
 	}
@@ -59,7 +78,7 @@ export class AdGuardService {
 			userId,
 			channelId,
 			contentHash: this.hash(normalized),
-			normalizedContent: normalized,
+			wordHashes: this.wordHashes(normalized),
 		});
 	}
 
