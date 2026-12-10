@@ -223,11 +223,36 @@ describe("scam guard", () => {
 		expect(JSON.stringify(alert?.payload)).toContain("Borrar y silenciar");
 	});
 
-	test("staff, staff channels, bots and messages without the intent are skipped", async () => {
+	test("staff messages are only reported in moderation, never deleted or muted", async () => {
+		const timeoutsBefore = discord.timeouts.length;
 		const staff = fakeMessage(`https://${SCAM}`, {
-			member: { roles: { keys: [CONFIG.ROLES.MODERATOR] } },
+			member: { roles: { keys: [CONFIG.ROLES.ADMIN] } },
 		});
 		expect(await handleScamGuard(staff.message as never, client)).toBe(false);
+		expect(staff.wasDeleted()).toBe(false);
+		let report = discord.messages.filter((m) => m.channelId === CONFIG.CHANNELS.MOD_LOG).at(-1);
+		expect(text(report?.payload)).toContain("Enlace de estafa de alguien del staff");
+		expect(text(report?.payload)).toContain(SCAM);
+		expect(JSON.stringify(report?.payload)).not.toContain('"style":4');
+
+		const suspect = fakeMessage("free nitro https://disc0rd-gift.xyz", {
+			member: { roles: { keys: [CONFIG.ROLES.MODERATOR] } },
+		});
+		await handleScamGuard(suspect.message as never, client);
+		report = discord.messages.filter((m) => m.channelId === CONFIG.CHANNELS.MOD_LOG).at(-1);
+		expect(text(report?.payload)).toContain("Mensaje sospechoso de alguien del staff");
+		expect(text(report?.payload)).toContain("parece imitar a Discord");
+		expect(discord.timeouts.length).toBe(timeoutsBefore);
+
+		const clean = fakeMessage("lee https://discordjs.guide", {
+			member: { roles: { keys: [CONFIG.ROLES.ADMIN] } },
+		});
+		const before = discord.messages.length;
+		await handleScamGuard(clean.message as never, client);
+		expect(discord.messages.length).toBe(before);
+	});
+
+	test("staff channels, bots and messages without the intent are skipped", async () => {
 		const inReports = fakeMessage(`https://${SCAM}`, { channelId: CONFIG.CHANNELS.REPORTS });
 		expect(await handleScamGuard(inReports.message as never, client)).toBe(false);
 		const bot = fakeMessage(`https://${SCAM}`);

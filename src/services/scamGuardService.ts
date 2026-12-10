@@ -8,7 +8,13 @@ import {
 	normalizeHost,
 	scamPhrases,
 } from "@/core/security/links";
-import { appealResultDMCard, appealReviewCard, scamDMCard, scamSuspectCard } from "@/discord/cards";
+import {
+	appealResultDMCard,
+	appealReviewCard,
+	scamDMCard,
+	scamStaffCard,
+	scamSuspectCard,
+} from "@/discord/cards";
 import type { CooldownRepository } from "@/repositories/cooldownRepository";
 import type { ModerationRepository } from "@/repositories/moderationRepository";
 import type { ModerationService } from "@/services/moderationService";
@@ -191,6 +197,33 @@ export class ScamGuardService {
 		await this.discord
 			.sendMessage(CONFIG.CHANNELS.REPORTS, { ...scamSuspectCard(data) })
 			.catch((error) => this.logger.error({ error }, "failed to alert suspicious message"));
+	}
+
+	/** Mensaje del staff con un enlace de estafa o sospechoso: solo se reporta en moderación. */
+	async reportStaff(data: {
+		guildId: string;
+		channelId: string;
+		messageId: string;
+		userId: string;
+		userTag: string;
+		content: string;
+		verdict: Exclude<ScamVerdict, { kind: "clean" }>;
+	}): Promise<void> {
+		const { verdict, ...message } = data;
+		await this.discord
+			.sendMessage(CONFIG.CHANNELS.MOD_LOG, {
+				...scamStaffCard({
+					...message,
+					domain:
+						verdict.kind === "scam"
+							? verdict.via
+								? `${verdict.domain} detrás de ${verdict.via}`
+								: verdict.domain
+							: undefined,
+					reasons: verdict.kind === "suspect" ? verdict.reasons : undefined,
+				}),
+			})
+			.catch((error) => this.logger.error({ error }, "failed to report staff scam message"));
 	}
 
 	/** Manda la apelación al staff. Una sola apelación por caso. */

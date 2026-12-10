@@ -1050,6 +1050,45 @@ export function scamSuspectCard(data: {
 	});
 }
 
+/**
+ * Enlace de estafa o mensaje sospechoso de alguien del staff: solo se
+ * reporta en moderación (puede ser una cuenta robada), sin borrar ni silenciar.
+ */
+export function scamStaffCard(data: {
+	guildId: string;
+	channelId: string;
+	messageId: string;
+	userId: string;
+	userTag: string;
+	content: string;
+	domain?: string;
+	reasons?: string[];
+}): Card {
+	const url = `https://discord.com/channels/${data.guildId}/${data.channelId}/${data.messageId}`;
+	return card({
+		color: COLORS.orange,
+		icon: "report",
+		title: data.domain
+			? "Enlace de estafa de alguien del staff"
+			: "Mensaje sospechoso de alguien del staff",
+		body: [
+			field("Autor", `${data.userTag} (<@${data.userId}>)`),
+			field("Canal", `<#${data.channelId}> · [Ir al mensaje](${url})`),
+			data.domain && field("Dominio", `\`${data.domain}\``),
+			...(data.reasons?.length
+				? ["", "**Por qué**", ...data.reasons.slice(0, 6).map((reason) => `- ${reason}`)]
+				: []),
+			"",
+			"**Mensaje**",
+			quote(data.content, 800),
+		],
+		footer: [
+			"No se borró ni se silenció porque es del staff. Revisa si le robaron la cuenta",
+			timestamp(),
+		],
+	});
+}
+
 /** Apelación de un silencio por estafa, para que la revise un moderador. */
 export function appealReviewCard(data: {
 	guildId: string;
