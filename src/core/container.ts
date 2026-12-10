@@ -28,6 +28,8 @@ import { RateLimitService } from "@/services/rateLimitService";
 import { ReportService } from "@/services/reportService";
 import { ReputationService } from "@/services/reputationService";
 import { ResearchService } from "@/services/researchService";
+import { ScamDomainService } from "@/services/scamDomainService";
+import { ScamGuardService } from "@/services/scamGuardService";
 import { SchedulerService } from "@/services/schedulerService";
 import { SecretGuardService } from "@/services/secretGuardService";
 import { TempRoleService } from "@/services/tempRoleService";
@@ -59,6 +61,8 @@ export interface Services {
 	bump: BumpService;
 	tempRole: TempRoleService;
 	secretGuard: SecretGuardService;
+	scamDomains: ScamDomainService;
+	scamGuard: ScamGuardService;
 }
 
 export interface Runtime {
@@ -140,6 +144,16 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	const bump = new BumpService(repos.community, scheduler, discord, logger);
 	const tempRole = new TempRoleService(scheduler, discord, logger);
 	const secretGuard = new SecretGuardService(discord, logger);
+	const scamDomains = new ScamDomainService(logger);
+	const scamGuard = new ScamGuardService(
+		scamDomains,
+		moderation,
+		repos.moderation,
+		repos.cooldowns,
+		discord,
+		logger,
+		(url) => research.isSafeUrl(url),
+	);
 
 	return {
 		env,
@@ -162,6 +176,8 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 			bump,
 			tempRole,
 			secretGuard,
+			scamDomains,
+			scamGuard,
 		},
 		ai,
 		memory,

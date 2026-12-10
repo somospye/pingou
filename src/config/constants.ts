@@ -68,6 +68,19 @@ export const CONFIG = {
 		SIMILARITY_THRESHOLD: 0.85,
 	},
 	REPUTATION_FOR_PRIORITY: 5,
+	// Anti-estafas: lista de dominios de Sinking Yachts (FishFish de respaldo).
+	// Requiere ENABLE_MESSAGE_CONTENT.
+	SCAM_GUARD: {
+		MUTE_DAYS: 7,
+		REFRESH_MINUTES: 30,
+		APPEAL_DAYS: 30,
+		MAX_REDIRECTS: 5,
+		REDIRECT_TIMEOUT_MS: 3_000,
+		LIST_URL: "https://phish.sinking.yachts/v2/all",
+		RECENT_URL: "https://phish.sinking.yachts/v2/recent",
+		FALLBACK_URL: "https://api.fishfish.gg/v1/domains?category=phishing&full=false",
+		IDENTITY: "pingou (github.com/somospye/pingou)",
+	},
 	ROLE_LIMITS: {
 		helper: { warn: -1, mute: 5, kick: 1, ban: 1, restrict: 1 },
 		mod: { warn: -1, mute: 10, kick: 5, ban: 2, restrict: 2 },

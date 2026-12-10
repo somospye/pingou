@@ -27,6 +27,15 @@ export class SeyfertDiscordApi implements DiscordApi {
 		);
 	}
 
+	async timeoutMember(
+		guildId: string,
+		userId: string,
+		durationMs: number | null,
+		reason?: string,
+	): Promise<void> {
+		await this.client.members.timeout(guildId, userId, durationMs, reason);
+	}
+
 	async deleteMessage(channelId: string, messageId: string): Promise<void> {
 		await this.client.messages.delete(messageId, channelId);
 	}

@@ -73,6 +73,11 @@ export class ModerationRepository {
 		});
 	}
 
+	async findById(id: number): Promise<ModActionRow | null> {
+		const [row] = await this.db.select().from(modActions).where(eq(modActions.id, id)).limit(1);
+		return (row as ModActionRow | undefined) ?? null;
+	}
+
 	async findByTargetUser(targetUserId: string, guildId: string): Promise<ModActionRow[]> {
 		return (await this.db
 			.select()

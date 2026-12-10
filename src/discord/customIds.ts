@@ -18,6 +18,16 @@ export const CUSTOM_IDS = {
 	threadCloseConfirm: (kind: string, authorId: string) => `thread-close-ok:${kind}:${authorId}`,
 	threadCloseCancel: "thread-close-no",
 	threadReport: (channelId: string, messageId: string) => `thread-report:${channelId}:${messageId}`,
+	scamAppeal: (guildId: string, caseId: number) => `scam-appeal:${guildId}:${caseId}`,
+	scamAppealModal: (guildId: string, caseId: number) => `scam-appeal-modal:${guildId}:${caseId}`,
+	scamAppealAccept: (guildId: string, caseId: number, userId: string) =>
+		`scam-appeal-ok:${guildId}:${caseId}:${userId}`,
+	scamAppealReject: (guildId: string, caseId: number, userId: string) =>
+		`scam-appeal-no:${guildId}:${caseId}:${userId}`,
+	scamSuspectDelete: (channelId: string, messageId: string, userId: string) =>
+		`scam-suspect-del:${channelId}:${messageId}:${userId}`,
+	scamSuspectIgnore: (channelId: string, messageId: string, userId: string) =>
+		`scam-suspect-ok:${channelId}:${messageId}:${userId}`,
 } as const;
 
 export type ThreadNoticeKind = "job" | "service" | "project";
@@ -82,4 +92,36 @@ export function parseThreadReport(
 	const match = /^thread-report:(\d{17,20}):(\d{17,20})$/.exec(customId);
 	if (!match?.[1] || !match[2]) return null;
 	return { channelId: match[1], messageId: match[2] };
+}
+
+/** Botón "Apelar" del MD o envío de su modal. */
+export function parseScamAppeal(
+	customId: string,
+): { modal: boolean; guildId: string; caseId: number } | null {
+	const match = /^scam-appeal(-modal)?:(\d+):(\d+)$/.exec(customId);
+	if (!match?.[2] || !match[3]) return null;
+	return { modal: Boolean(match[1]), guildId: match[2], caseId: Number(match[3]) };
+}
+
+/** Botones del moderador sobre una apelación. */
+export function parseScamAppealReview(
+	customId: string,
+): { accepted: boolean; guildId: string; caseId: number; userId: string } | null {
+	const match = /^scam-appeal-(ok|no):(\d+):(\d+):(\d+)$/.exec(customId);
+	if (!match?.[2] || !match[3] || !match[4]) return null;
+	return {
+		accepted: match[1] === "ok",
+		guildId: match[2],
+		caseId: Number(match[3]),
+		userId: match[4],
+	};
+}
+
+/** Botones del aviso de mensaje sospechoso. */
+export function parseScamSuspect(
+	customId: string,
+): { remove: boolean; channelId: string; messageId: string; userId: string } | null {
+	const match = /^scam-suspect-(del|ok):(\d+):(\d+):(\d+)$/.exec(customId);
+	if (!match?.[2] || !match[3] || !match[4]) return null;
+	return { remove: match[1] === "del", channelId: match[2], messageId: match[3], userId: match[4] };
 }
