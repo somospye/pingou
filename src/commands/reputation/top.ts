@@ -1,7 +1,6 @@
 import { Command, type CommandContext, createIntegerOption, Declare, Options } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { getRuntime } from "@/core/container";
-import { repTopEmbed } from "@/discord/embeds";
+import { ephemeral, repTopCard } from "@/discord/cards";
 
 const options = {
 	limite: createIntegerOption({
@@ -19,10 +18,9 @@ export default class TopCommand extends Command {
 		const limit = ctx.options.limite ?? 10;
 		const users = await getRuntime().repos.users.getTopRep(limit);
 		await ctx.write({
-			embeds: [
-				repTopEmbed({ users: users.map((user) => ({ userId: user.userId, points: user.rep })) }),
-			],
-			flags: MessageFlags.Ephemeral,
+			...ephemeral(
+				repTopCard({ users: users.map((user) => ({ userId: user.userId, points: user.rep })) }),
+			),
 		});
 	}
 }

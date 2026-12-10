@@ -2,9 +2,9 @@ import { ModalCommand, type ModalContext } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
+import { errorCard, forEdit, jobOfferCard, jobVerificationCard, withRows } from "@/discord/cards";
 import { jobReviewRow } from "@/discord/components";
 import { CUSTOM_IDS } from "@/discord/customIds";
-import { jobOfferEmbed, jobVerificationEmbed } from "@/discord/embeds";
 
 const PRIORITY_ROLES = [
 	CONFIG.ROLES.RRHH,
@@ -48,18 +48,15 @@ export default class JobModal extends ModalCommand {
 
 		if (isPriority) {
 			await runtime.discord.sendMessage(CONFIG.CHANNELS.JOBS_OFFERS, {
-				content: `Nueva oferta de empleo de <@${ctx.author.id}>:`,
-				embeds: [
-					jobOfferEmbed({
-						title,
-						description,
-						requirements,
-						salary,
-						contact,
-						authorName: `Publicado por: ${ctx.author.username}`,
-						authorIcon: ctx.author.avatarURL(),
-					}),
-				],
+				...jobOfferCard({
+					title,
+					description,
+					requirements,
+					salary,
+					contact,
+					authorName: `<@${ctx.author.id}>`,
+					authorIcon: ctx.author.avatarURL(),
+				}),
 				allowed_mentions: { users: [ctx.author.id] },
 			});
 			return ctx.write({
@@ -69,8 +66,8 @@ export default class JobModal extends ModalCommand {
 		}
 
 		const verification = await runtime.discord.sendMessage(CONFIG.CHANNELS.JOBS_VERIFICATION, {
-			embeds: [
-				jobVerificationEmbed({
+			...withRows(
+				jobVerificationCard({
 					title,
 					description,
 					requirements,
@@ -80,8 +77,8 @@ export default class JobModal extends ModalCommand {
 					authorIcon: ctx.author.avatarURL(),
 					authorId: ctx.author.id,
 				}),
-			],
-			components: [jobReviewRow(ctx.author.id)],
+				jobReviewRow(ctx.author.id),
+			),
 		});
 
 		try {
@@ -97,9 +94,7 @@ export default class JobModal extends ModalCommand {
 		} catch {
 			await runtime.discord
 				.editMessage(CONFIG.CHANNELS.JOBS_VERIFICATION, verification.id, {
-					content: "❌ No se pudo guardar la oferta. Intentá de nuevo.",
-					embeds: [],
-					components: [],
+					...forEdit(errorCard("No se pudo guardar la oferta", "La oferta no quedó registrada.")),
 				})
 				.catch(() => {});
 			return ctx.write({

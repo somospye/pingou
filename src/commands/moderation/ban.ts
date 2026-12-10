@@ -7,10 +7,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, successCard } from "@/discord/cards";
 import { enforceLimit, validateTarget } from "./flow";
 
 const options = {
@@ -34,8 +33,7 @@ export default class BanCommand extends Command {
 		if (!guildId) return;
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [errorEmbed("Error", "No podés realizar esta acción sobre un bot.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Error", "No podés realizar esta acción sobre un bot.")),
 			});
 		}
 
@@ -47,10 +45,9 @@ export default class BanCommand extends Command {
 			await ctx.client.members.ban(guildId, usuario.id, { reason: razon });
 		} catch {
 			return ctx.editOrReply({
-				embeds: [
-					errorEmbed("Error", "No se pudo banear al usuario. Verifica los permisos del bot."),
-				],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(
+					errorCard("Error", "No se pudo banear al usuario. Verifica los permisos del bot."),
+				),
 			});
 		}
 
@@ -74,13 +71,9 @@ export default class BanCommand extends Command {
 		});
 
 		await ctx.editOrReply({
-			embeds: [
-				successEmbed(
-					"Usuario Baneado",
-					`**${usuario.username}** baneado.\n**Caso:** #${action.id}`,
-				),
-			],
-			flags: MessageFlags.Ephemeral,
+			...ephemeral(
+				successCard("Usuario Baneado", `**${usuario.username}** baneado.\n**Caso:** #${action.id}`),
+			),
 		});
 	}
 }

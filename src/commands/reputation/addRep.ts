@@ -7,10 +7,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, successCard } from "@/discord/cards";
 import { cleanString } from "@/utils/string";
 
 const options = {
@@ -38,23 +37,18 @@ export default class AddRepCommand extends Command {
 		const guildId = ctx.guildId;
 		if (!guildId || !ctx.member) return;
 		if (usuario.bot) {
-			return ctx.write({
-				embeds: [errorEmbed("Error", "No podés darle rep a un bot.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.write({ ...ephemeral(errorCard("Error", "No podés darle rep a un bot.")) });
 		}
 		if (usuario.id === ctx.author.id) {
-			return ctx.write({
-				embeds: [errorEmbed("Error", "No te podés dar rep a vos mismo.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.write({ ...ephemeral(errorCard("Error", "No te podés dar rep a vos mismo.")) });
 		}
 
 		const isAdmin = ctx.member.roles.keys.includes(CONFIG.ROLES.ADMIN);
 		if (!isAdmin && cantidad > 1) {
 			return ctx.write({
-				embeds: [errorEmbed("Sin permiso", "Solo los admins pueden dar más de 1 punto a la vez.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(
+					errorCard("Sin permiso", "Solo los admins pueden dar más de 1 punto a la vez."),
+				),
 			});
 		}
 		const amount = isAdmin ? cantidad : 1;
@@ -95,15 +89,14 @@ export default class AddRepCommand extends Command {
 
 		const singular = amount === 1;
 		await ctx.write({
-			embeds: [
-				successEmbed(
+			...ephemeral(
+				successCard(
 					"Reputación agregada",
 					cleanString`Se agreg${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"} de reputación a <@${usuario.id}>.
 					Puntos actuales: **${points}**
 					${addedRoles.length > 0 ? `Nuevo rol: ${addedRoles.map((role) => `<@&${role}>`).join(", ")}` : ""}`,
 				),
-			],
-			flags: MessageFlags.Ephemeral,
+			),
 		});
 	}
 }

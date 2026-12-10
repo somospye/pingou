@@ -6,11 +6,11 @@ import {
 	Declare,
 	Options,
 } from "seyfert";
-import { ChannelType, MessageFlags } from "seyfert/lib/types";
+import { ChannelType } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
+import { ephemeral, errorCard, postMoveVoteCard, successCard, withRows } from "@/discord/cards";
 import { moveVoteRow } from "@/discord/components";
-import { errorEmbed, postMoveVoteEmbed, successEmbed } from "@/discord/embeds";
 
 const options = {
 	foro: createChannelOption({
@@ -44,21 +44,22 @@ export default class MovePostCommand extends Command {
 		const thread = await ctx.client.channels.fetch(ctx.channelId).catch(() => null);
 		if (!thread?.isThread()) {
 			return ctx.write({
-				embeds: [errorEmbed("Error", "Este comando solo puede usarse dentro de un post de foro.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(
+					errorCard("Error", "Este comando solo puede usarse dentro de un post de foro."),
+				),
 			});
 		}
 		const parent = await ctx.client.channels.fetch(thread.parentId).catch(() => null);
 		if (!parent?.isForum()) {
 			return ctx.write({
-				embeds: [errorEmbed("Error", "Este comando solo puede usarse dentro de un post de foro.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(
+					errorCard("Error", "Este comando solo puede usarse dentro de un post de foro."),
+				),
 			});
 		}
 		if (foro.id === parent.id) {
 			return ctx.write({
-				embeds: [errorEmbed("Error", "El post ya está en ese foro. Elegí otro.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Error", "El post ya está en ese foro. Elegí otro.")),
 			});
 		}
 
@@ -79,34 +80,30 @@ export default class MovePostCommand extends Command {
 				});
 			if (!moved) {
 				return ctx.editOrReply({
-					embeds: [errorEmbed("Error", "No se pudo mover el post. Intentá de nuevo más tarde.")],
+					...errorCard("Error", "No se pudo mover el post. Intentá de nuevo más tarde."),
 				});
 			}
 			return ctx
-				.editOrReply({
-					embeds: [successEmbed("Post movido", `Tu post ahora está en <#${moved.id}>.`)],
-				})
+				.editOrReply({ ...successCard("Post movido", `Tu post ahora está en <#${moved.id}>.`) })
 				.catch(() => {});
 		}
 
 		const memberRoles = ctx.member?.roles.keys ?? [];
 		if (!trustedRoles.some((role) => role && memberRoles.includes(role))) {
 			return ctx.write({
-				embeds: [
-					errorEmbed(
+				...ephemeral(
+					errorCard(
 						"Acceso denegado",
 						"Solo el autor, el staff o miembros con rango Veterano o superior pueden proponer mover un post.",
 					),
-				],
-				flags: MessageFlags.Ephemeral,
+				),
 			});
 		}
 
 		const existing = await runtime.services.movePost.getPending(thread.id);
 		if (existing) {
 			return ctx.write({
-				embeds: [errorEmbed("Votación en curso", "Ya hay una votación activa para este post.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Votación en curso", "Ya hay una votación activa para este post.")),
 			});
 		}
 
@@ -118,16 +115,16 @@ export default class MovePostCommand extends Command {
 		});
 
 		return ctx.write({
-			embeds: [
-				postMoveVoteEmbed({
+			...withRows(
+				postMoveVoteCard({
 					targetForumId: foro.id,
 					reason: motivo,
 					initiatorId: ctx.author.id,
 					votes: 0,
 					requiredVotes: CONFIG.POST_MOVE.REQUIRED_VOTES,
 				}),
-			],
-			components: [moveVoteRow(0, CONFIG.POST_MOVE.REQUIRED_VOTES)],
+				moveVoteRow(0, CONFIG.POST_MOVE.REQUIRED_VOTES),
+			),
 		});
 	}
 }

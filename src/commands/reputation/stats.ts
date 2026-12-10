@@ -1,8 +1,7 @@
 import { Command, type CommandContext, createUserOption, Declare, Options } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, repStatsEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, repStatsCard } from "@/discord/cards";
 
 const options = {
 	usuario: createUserOption({
@@ -20,10 +19,7 @@ export default class StatsCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
 		const target = ctx.options.usuario ?? ctx.author;
 		if (ctx.options.usuario?.bot) {
-			return ctx.write({
-				embeds: [errorEmbed("Error", "Los bots no tienen reputación.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.write({ ...ephemeral(errorCard("Error", "Los bots no tienen reputación.")) });
 		}
 
 		const points = await getRuntime().repos.users.getRep(target.id);
@@ -36,8 +32,8 @@ export default class StatsCommand extends Command {
 				.find((tier) => points < tier.minPoints) ?? null;
 
 		await ctx.write({
-			embeds: [
-				repStatsEmbed({
+			...ephemeral(
+				repStatsCard({
 					userId: target.id,
 					username: target.username,
 					avatarUrl: target.avatarURL(),
@@ -45,8 +41,7 @@ export default class StatsCommand extends Command {
 					currentTier,
 					nextTier,
 				}),
-			],
-			flags: MessageFlags.Ephemeral,
+			),
 		});
 	}
 }

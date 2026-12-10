@@ -8,7 +8,7 @@ import {
 } from "seyfert";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, successEmbed } from "@/discord/embeds";
+import { errorCard, successCard } from "@/discord/cards";
 
 const options = {
 	palabra: createStringOption({
@@ -29,22 +29,20 @@ export default class AddCensorWordCommand extends Command {
 		const runtime = getRuntime();
 		if (!runtime.env.FEATURE_CENSOR) {
 			return ctx.write({
-				embeds: [errorEmbed("Censura desactivada", "El sistema de censura está desactivado.")],
+				...errorCard("Censura desactivada", "El sistema de censura está desactivado."),
 			});
 		}
 		const added = await runtime.services.censor.addWord(ctx.options.palabra);
 		return ctx.write({
-			embeds: [
-				added
-					? successEmbed(
-							"Palabra agregada",
-							`\`${ctx.options.palabra}\` fue agregada a la lista de censura.`,
-						)
-					: errorEmbed(
-							"Palabra ya existente",
-							`\`${ctx.options.palabra}\` ya está en la lista de censura.`,
-						),
-			],
+			...(added
+				? successCard(
+						"Palabra agregada",
+						`\`${ctx.options.palabra}\` fue agregada a la lista de censura.`,
+					)
+				: errorCard(
+						"Palabra ya existente",
+						`\`${ctx.options.palabra}\` ya está en la lista de censura.`,
+					)),
 		});
 	}
 }

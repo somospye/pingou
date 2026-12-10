@@ -1,8 +1,7 @@
 import { Command, type CommandContext, Declare, Middlewares } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { successEmbed } from "@/discord/embeds";
+import { ephemeral, successCard } from "@/discord/cards";
 
 @Declare({
 	name: "delinvites",
@@ -33,13 +32,12 @@ export default class DelInvitesCommand extends Command {
 		}
 
 		await ctx.editOrReply({
-			embeds: [
-				successEmbed(
+			...ephemeral(
+				successCard(
 					"Invitaciones eliminadas",
 					`Se eliminaron **${deleted}** invitaciones.${vanityCode ? ` Se conservó la vanity \`${vanityCode}\`.` : ""}`,
 				),
-			],
-			flags: MessageFlags.Ephemeral,
+			),
 		});
 	}
 }

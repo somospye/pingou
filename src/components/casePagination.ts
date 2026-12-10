@@ -1,8 +1,8 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
 import { getRuntime } from "@/core/container";
+import { casesCard, withRows } from "@/discord/cards";
 import { casePaginationRow } from "@/discord/components";
 import { parseCaseButton } from "@/discord/customIds";
-import { casesEmbed } from "@/discord/embeds";
 import { displayUser } from "@/discord/users";
 import { clampPage, getCasesChunk, getTotalCasePages } from "@/utils/moderation";
 
@@ -27,8 +27,8 @@ export default class CasePagination extends ComponentCommand {
 		const target = await displayUser(ctx.client, parsed.userId);
 
 		await ctx.update({
-			embeds: [
-				casesEmbed({
+			...withRows(
+				casesCard({
 					targetTag: target.tag,
 					targetId: parsed.userId,
 					totalCases: cases.length,
@@ -42,8 +42,8 @@ export default class CasePagination extends ComponentCommand {
 						createdAt: item.createdAt,
 					})),
 				}),
-			],
-			components: [casePaginationRow(parsed.userId, page, totalPages)],
+				casePaginationRow(parsed.userId, page, totalPages),
+			),
 		});
 	}
 }

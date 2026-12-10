@@ -6,10 +6,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { getRuntime } from "@/core/container";
+import { casesCard, ephemeral, errorCard, withRows } from "@/discord/cards";
 import { casePaginationRow } from "@/discord/components";
-import { casesEmbed, errorEmbed } from "@/discord/embeds";
 import { CASES_PER_PAGE, getCasesChunk, getTotalCasePages } from "@/utils/moderation";
 
 const options = {
@@ -29,8 +28,7 @@ export default class CasesCommand extends Command {
 		if (!guildId) return;
 		if (usuario.bot) {
 			return ctx.write({
-				embeds: [errorEmbed("Error", "Los bots no tienen historial de casos.")],
-				flags: MessageFlags.Ephemeral,
+				...ephemeral(errorCard("Error", "Los bots no tienen historial de casos.")),
 			});
 		}
 
@@ -42,24 +40,25 @@ export default class CasesCommand extends Command {
 		const row = casePaginationRow(usuario.id, page, totalPages);
 
 		await ctx.editOrReply({
-			embeds: [
-				casesEmbed({
-					targetTag: usuario.username,
-					targetId: usuario.id,
-					totalCases: allCases.length,
-					page,
-					totalPages,
-					cases: getCasesChunk(allCases, page).map((item) => ({
-						id: item.id,
-						type: item.type,
-						reason: item.reason,
-						moderatorId: item.moderatorId,
-						createdAt: item.createdAt,
-					})),
-				}),
-			],
-			components: allCases.length > CASES_PER_PAGE ? [row] : [],
-			flags: MessageFlags.Ephemeral,
+			...withRows(
+				ephemeral(
+					casesCard({
+						targetTag: usuario.username,
+						targetId: usuario.id,
+						totalCases: allCases.length,
+						page,
+						totalPages,
+						cases: getCasesChunk(allCases, page).map((item) => ({
+							id: item.id,
+							type: item.type,
+							reason: item.reason,
+							moderatorId: item.moderatorId,
+							createdAt: item.createdAt,
+						})),
+					}),
+				),
+				...(allCases.length > CASES_PER_PAGE ? [row] : []),
+			),
 		});
 	}
 }

@@ -6,11 +6,10 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG, PERIOD_LABELS } from "@/config";
 import { getRuntime } from "@/core/container";
 import type { Period } from "@/core/types";
-import { modStatsEmbed, modTopEmbed } from "@/discord/embeds";
+import { ephemeral, modStatsCard, modTopCard } from "@/discord/cards";
 
 const options = {
 	periodo: createStringOption({
@@ -58,22 +57,18 @@ export default class ModStatsCommand extends Command {
 				.discord.fetchGuildName(guildId)
 				.catch(() => guildId);
 			await ctx.editOrReply({
-				embeds: [
-					modStatsEmbed({
+				...ephemeral(
+					modStatsCard({
 						period: periodLabel,
 						stats: stats.map((item) => ({ type: item.type, total: Number(item.total) })),
 						guildName,
 					}),
-				],
-				flags: MessageFlags.Ephemeral,
+				),
 			});
 			return;
 		}
 
 		const top = await moderation.getTopModerators(guildId, period);
-		await ctx.editOrReply({
-			embeds: [modTopEmbed({ period: periodLabel, moderators: top })],
-			flags: MessageFlags.Ephemeral,
-		});
+		await ctx.editOrReply({ ...ephemeral(modTopCard({ period: periodLabel, moderators: top })) });
 	}
 }

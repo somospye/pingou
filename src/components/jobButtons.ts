@@ -1,14 +1,16 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { parseJobButton } from "@/discord/customIds";
 import {
-	jobApprovedEmbed,
-	jobOfferEmbed,
-	jobRejectedEmbed,
-	noPermissionsEmbed,
-} from "@/discord/embeds";
+	ephemeral,
+	forEdit,
+	jobApprovedCard,
+	jobOfferCard,
+	jobRejectedCard,
+	noPermissionsCard,
+	status,
+} from "@/discord/cards";
+import { parseJobButton } from "@/discord/customIds";
 import { displayUser } from "@/discord/users";
 
 const STAFF_ROLES = [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER];
@@ -25,17 +27,15 @@ export default class JobButtons extends ComponentCommand {
 		if (!parsed) return;
 		const roles = ctx.member?.roles.keys ?? [];
 		if (!STAFF_ROLES.some((role) => roles.includes(role))) {
-			return ctx.write({ embeds: [noPermissionsEmbed()], flags: MessageFlags.Ephemeral });
+			return ctx.write({ ...ephemeral(noPermissionsCard()) });
 		}
 
 		const runtime = getRuntime();
 		const jobId = ctx.message.id;
 		const pending = await runtime.services.jobs.getPending(jobId);
 		if (!pending || pending.userId !== parsed.userId) {
-			return ctx.editOrReply({
-				content: "❌ No se encontró la información de esta oferta.",
-				embeds: [],
-				components: [],
+			return ctx.write({
+				...ephemeral(status("error", "No se encontró la información de esta oferta")),
 			});
 		}
 
@@ -45,18 +45,15 @@ export default class JobButtons extends ComponentCommand {
 
 		if (parsed.action === "approve") {
 			await runtime.discord.sendMessage(CONFIG.CHANNELS.JOBS_OFFERS, {
-				content: "Nueva oferta de empleo!",
-				embeds: [
-					jobOfferEmbed({
-						title: pending.title,
-						description: pending.description,
-						requirements: pending.requirements,
-						salary: pending.salary,
-						contact: pending.contact,
-						authorName: `Publicada por ${user.tag}`,
-						authorIcon: user.avatar,
-					}),
-				],
+				...jobOfferCard({
+					title: pending.title,
+					description: pending.description,
+					requirements: pending.requirements,
+					salary: pending.salary,
+					contact: pending.contact,
+					authorName: user.tag,
+					authorIcon: user.avatar,
+				}),
 			});
 			const points = await runtime.services.jobs.addJobReputation(pending.userId);
 			const promoted = await runtime.services.jobs.checkAndAssignPriorityRole(
@@ -64,10 +61,7 @@ export default class JobButtons extends ComponentCommand {
 				pending.userId,
 			);
 			await runtime.services.jobs.deletePending(jobId);
-			await ctx.editOrReply({
-				embeds: [jobApprovedEmbed(pending.userId, points, promoted)],
-				components: [],
-			});
+			await ctx.editOrReply({ ...forEdit(jobApprovedCard(pending.userId, points, promoted)) });
 			await this.notify(
 				pending.userId,
 				`🎉 Tu oferta de empleo **${pending.title}** ha sido aprobada y publicada en <#${CONFIG.CHANNELS.JOBS_OFFERS}>.`,
@@ -76,7 +70,7 @@ export default class JobButtons extends ComponentCommand {
 		}
 
 		await runtime.services.jobs.deletePending(jobId);
-		await ctx.editOrReply({ embeds: [jobRejectedEmbed(pending.userId)], components: [] });
+		await ctx.editOrReply({ ...forEdit(jobRejectedCard(pending.userId)) });
 		await this.notify(
 			pending.userId,
 			`⚠️ Tu oferta de empleo **${pending.title}** ha sido rechazada por el staff. Asegúrate de seguir las normas del canal.`,

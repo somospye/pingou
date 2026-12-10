@@ -14,6 +14,7 @@ import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
 import { CUSTOM_IDS } from "@/discord/customIds";
+import { cardText } from "../helpers/cards";
 import { commandContext, componentContext, FakeClient, modalContext } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
 import { FakeDiscord } from "../helpers/fakes";
@@ -86,7 +87,9 @@ describe("Discord handlers", () => {
 
 		const mismatch = componentContext(CUSTOM_IDS.jobApprove("111111111111111111"));
 		await new JobButtons().run(mismatch.ctx);
-		expect(mismatch.calls.edits[0]?.content).toContain("No se encontró");
+		expect(cardText(mismatch.calls.writes[0] as { components?: unknown[] })).toContain(
+			"No se encontró",
+		);
 
 		const staff = componentContext(CUSTOM_IDS.jobApprove("123456789012345678"), {
 			member: { roles: { keys: [CONFIG.ROLES.MODERATOR] } },
@@ -134,11 +137,7 @@ describe("Discord handlers", () => {
 		});
 		await new CasePagination().run(ctx);
 		const update = calls.updates[0];
-		const embeds = update?.embeds as
-			| Array<{ toJSON(): { footer?: { text?: string } } }>
-			| undefined;
-		const embed = embeds?.[0];
-		expect(embed?.toJSON().footer?.text).toContain("Página 2 de 2");
+		expect(cardText(update as { components?: unknown[] })).toContain("Página 2 de 2");
 	});
 
 	test("threadCloseButton denies outsiders and closes for staff", async () => {

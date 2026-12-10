@@ -1,9 +1,8 @@
 import type { CommandContext } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
 import type { ModActionType } from "@/core/types";
-import { errorEmbed, noPermissionsEmbed, rateLimitEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, noPermissionsCard, rateLimitCard } from "@/discord/cards";
 
 export async function enforceLimit(
 	ctx: CommandContext,
@@ -14,12 +13,11 @@ export async function enforceLimit(
 	const check = await moderation.checkLimit(ctx.author.id, roles, actionType);
 	if (check.allowed) return true;
 	await ctx.editOrReply({
-		embeds: [
+		...ephemeral(
 			check.reason === "no-permission"
-				? noPermissionsEmbed()
-				: rateLimitEmbed(actionType, check.limit ?? 0),
-		],
-		flags: MessageFlags.Ephemeral,
+				? noPermissionsCard()
+				: rateLimitCard(actionType, check.limit ?? 0),
+		),
 	});
 	return false;
 }
@@ -43,10 +41,7 @@ export async function validateTarget(
 		selfActionMessage,
 	});
 	if (!validation.ok) {
-		await ctx.editOrReply({
-			embeds: [errorEmbed("Error", validation.message)],
-			flags: MessageFlags.Ephemeral,
-		});
+		await ctx.editOrReply({ ...ephemeral(errorCard("Error", validation.message)) });
 		return false;
 	}
 	return true;

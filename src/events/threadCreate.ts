@@ -2,8 +2,8 @@ import { Container, createEvent, Section, TextDisplay, Thumbnail } from "seyfert
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
+import { forumThreadCard } from "@/discord/cards";
 import { forumAiRow } from "@/discord/components";
-import { forumThreadEmbed } from "@/discord/embeds";
 
 const processed = new Set<string>();
 
@@ -60,15 +60,13 @@ export default createEvent({
 		if (!CONFIG.CHANNELS.CHAT_PROGRAMADORES) return;
 		await getRuntime()
 			.discord.sendMessage(CONFIG.CHANNELS.CHAT_PROGRAMADORES, {
-				embeds: [
-					forumThreadEmbed({
-						title: thread.name,
-						threadId: thread.id,
-						ownerId,
-						guildId: thread.guildId ?? CONFIG.GUILD_ID,
-						forumName: forum.name,
-					}),
-				],
+				...forumThreadCard({
+					title: thread.name,
+					threadId: thread.id,
+					ownerId,
+					guildId: thread.guildId ?? CONFIG.GUILD_ID,
+					forumName: forum.name,
+				}),
 			})
 			.catch(() => {});
 	},

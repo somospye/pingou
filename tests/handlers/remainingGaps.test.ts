@@ -7,20 +7,21 @@ import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
 import { migrateFromEnv } from "@/database/migrateCli";
-import { CUSTOM_IDS } from "@/discord/customIds";
 import {
-	jobRejectedEmbed,
-	modStatsEmbed,
-	modTopEmbed,
-	rateLimitEmbed,
-	systemStatsEmbed,
-	threadClosedEmbed,
-} from "@/discord/embeds";
+	jobRejectedCard,
+	modStatsCard,
+	modTopCard,
+	rateLimitCard,
+	systemStatsCard,
+	threadClosedCard,
+} from "@/discord/cards";
+import { CUSTOM_IDS } from "@/discord/customIds";
 import { buildStatus } from "@/discord/notices";
 import { displayUser } from "@/discord/users";
 import guildCreate from "@/events/guildCreate";
 import { parseJobPayload } from "@/utils/jobPayload";
 import { formatBytes, formatUptime, getSystemStats } from "@/utils/system";
+import { cardColor, cardText } from "../helpers/cards";
 import { commandContext, componentContext, FakeClient, modalContext } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
 import { FakeDiscord } from "../helpers/fakes";
@@ -124,15 +125,17 @@ describe("remaining gaps", () => {
 		expect(true).toBe(true);
 	});
 
-	test("modstats embed renders the empty state", () => {
-		const embed = modStatsEmbed({ period: "Semana", guildName: "PyE", stats: [] }).toJSON();
-		expect(embed.description).toContain("Sin sanciones");
+	test("modstats card renders the empty state", () => {
+		expect(cardText(modStatsCard({ period: "Semana", guildName: "PyE", stats: [] }))).toContain(
+			"Sin sanciones",
+		);
 	});
 
-	test("system stats embed renders disks", async () => {
+	test("system stats card renders memory and disks", async () => {
 		const stats = await getSystemStats();
-		const embed = systemStatsEmbed(stats, formatBytes, formatUptime).toJSON();
-		expect(embed.fields?.length).toBeGreaterThanOrEqual(3);
+		const text = cardText(systemStatsCard(stats, formatBytes, formatUptime));
+		expect(text).toContain("RAM");
+		expect(text).toContain("CPU");
 	});
 
 	test("migrate CLI requires POSTGRES_URL", async () => {
@@ -150,36 +153,38 @@ describe("remaining gaps", () => {
 	});
 
 	test("remaining embeds serialize", () => {
-		expect(jobRejectedEmbed(USER).toJSON().title).toContain("Rechazada");
-		expect(rateLimitEmbed("ban", 2).toJSON().description).toContain("ban");
+		expect(cardText(jobRejectedCard(USER))).toContain("Oferta rechazada");
+		expect(cardText(rateLimitCard("ban", 2))).toContain("ban");
 		expect(
-			modTopEmbed({
-				period: "Semana",
-				moderators: [
-					{
-						moderatorId: USER,
-						total: 3,
-						bans: 1,
-						kicks: 1,
-						mutes: 1,
-						warns: 0,
-						restricts: 0,
-					},
-				],
-			}).toJSON().description,
-		).toContain("B: 1");
-		expect(modTopEmbed({ period: "Semana", moderators: [] }).toJSON().description).toContain(
-			"Sin datos",
-		);
+			cardText(
+				modTopCard({
+					period: "Semana",
+					moderators: [
+						{
+							moderatorId: USER,
+							total: 3,
+							bans: 1,
+							kicks: 1,
+							mutes: 1,
+							warns: 0,
+							restricts: 0,
+						},
+					],
+				}),
+			),
+		).toContain("**3**");
+		expect(cardText(modTopCard({ period: "Semana", moderators: [] }))).toContain("Sin datos");
 		expect(
-			threadClosedEmbed({
-				title: "Cerrado",
-				threadId: "1",
-				threadName: "hilo",
-				authorId: USER,
-				closedById: USER,
-				byStaff: true,
-			}).toJSON().color,
+			cardColor(
+				threadClosedCard({
+					title: "Cerrado",
+					threadId: "1",
+					threadName: "hilo",
+					authorId: USER,
+					closedById: USER,
+					byStaff: true,
+				}),
+			),
 		).toBe(0xe67e22);
 		expect(buildStatus("Solo título").components).toHaveLength(1);
 	});

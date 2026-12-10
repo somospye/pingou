@@ -6,10 +6,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { errorEmbed, invitesEmbed } from "@/discord/embeds";
+import { ephemeral, errorCard, invitesCard } from "@/discord/cards";
 
 const options = {
 	usuario: createUserOption({ description: "El usuario a consultar", required: true }),
@@ -28,10 +27,7 @@ export default class InvitesCommand extends Command {
 		const guildId = ctx.guildId;
 		if (!guildId) return;
 		if (usuario.bot) {
-			return ctx.write({
-				embeds: [errorEmbed("Error", "Los bots no tienen invitaciones.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return ctx.write({ ...ephemeral(errorCard("Error", "Los bots no tienen invitaciones.")) });
 		}
 
 		await ctx.deferReply(true);
@@ -41,8 +37,7 @@ export default class InvitesCommand extends Command {
 			invites.findJoinsByInviter(usuario.id, guildId),
 		]);
 		await ctx.editOrReply({
-			embeds: [invitesEmbed({ username: usuario.username, invites: dbInvites, joins })],
-			flags: MessageFlags.Ephemeral,
+			...ephemeral(invitesCard({ username: usuario.username, invites: dbInvites, joins })),
 		});
 	}
 }

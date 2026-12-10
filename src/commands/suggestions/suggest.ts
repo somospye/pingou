@@ -8,7 +8,7 @@ import {
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { suggestionEmbed } from "@/discord/embeds";
+import { suggestionCard } from "@/discord/cards";
 
 const options = {
 	sugerencia: createStringOption({
@@ -31,12 +31,10 @@ export default class SuggestCommand extends Command {
 		await ctx.deferReply(true);
 
 		const message = await ctx.client.messages.write(CONFIG.CHANNELS.SUGGESTIONS, {
-			embeds: [
-				suggestionEmbed(
-					{ username: ctx.author.username, avatarUrl: ctx.author.avatarURL() },
-					sugerencia,
-				),
-			],
+			...suggestionCard(
+				{ username: ctx.author.username, avatarUrl: ctx.author.avatarURL() },
+				sugerencia,
+			),
 		});
 		await message.react("✅");
 		await message.react("❌");

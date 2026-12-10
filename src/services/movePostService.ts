@@ -2,7 +2,7 @@ import { CONFIG } from "@/config";
 import type { Clock } from "@/core/clock";
 import type { Logger } from "@/core/logger";
 import type { DiscordApi } from "@/core/ports";
-import { postMovedEmbed } from "@/discord/embeds";
+import { postMovedCard } from "@/discord/cards";
 import type { CommunityRepository, PendingMoveRow } from "@/repositories/communityRepository";
 
 export interface ExecuteMoveInput {
@@ -72,14 +72,12 @@ export class MovePostService {
 		}
 
 		const thread = await this.discord.createForumPost(data.targetForumId, data.threadName, {
-			content: content.slice(0, 2000),
-			embeds: [
-				postMovedEmbed({
-					sourceForumId: data.sourceForumId,
-					movedById: data.movedById,
-					reason: data.reason,
-				}),
-			],
+			...postMovedCard({
+				sourceForumId: data.sourceForumId,
+				movedById: data.movedById,
+				reason: data.reason,
+				content: content.slice(0, 2000),
+			}),
 		});
 
 		await this.discord

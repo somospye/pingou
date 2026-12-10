@@ -1,7 +1,7 @@
 import type { Message, UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
-import { adRepostDMEmbed } from "@/discord/embeds";
+import { adRepostDMCard } from "@/discord/cards";
 
 const NOTICE_DELETE_MS = 15_000;
 
@@ -29,13 +29,11 @@ export async function handleAdGuard(message: Message, client: UsingClient): Prom
 
 	try {
 		await runtime.discord.sendDM(message.author.id, {
-			embeds: [
-				adRepostDMEmbed({
-					channelId: message.channelId,
-					windowDays: CONFIG.AD_GUARD.WINDOW_DAYS,
-					retryTimestamp,
-				}),
-			],
+			...adRepostDMCard({
+				channelId: message.channelId,
+				windowDays: CONFIG.AD_GUARD.WINDOW_DAYS,
+				retryTimestamp,
+			}),
 		});
 	} catch {
 		const notice = await client.messages
