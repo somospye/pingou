@@ -102,7 +102,7 @@ describe("final gaps", () => {
 			client,
 		);
 		await new AddRepCommand().run(self.ctx as never);
-		expect(JSON.stringify(self.calls.writes[0])).toContain("vos mismo");
+		expect(JSON.stringify(self.calls.writes[0])).toContain("ti mismo");
 	});
 
 	test("restrict rejects bots", async () => {

@@ -184,4 +184,19 @@ export const MIGRATIONS: readonly Migration[] = [
 			`CREATE INDEX IF NOT EXISTS invite_joins_inviter_idx ON invite_joins (inviter_id, guild_id)`,
 		],
 	},
+	{
+		id: "0002_challenge_reps",
+		statements: [
+			`CREATE TABLE IF NOT EXISTS challenge_reps (
+				id serial PRIMARY KEY NOT NULL,
+				thread_id varchar(64) NOT NULL,
+				user_id varchar(64) NOT NULL,
+				points integer NOT NULL,
+				given_by varchar(64) NOT NULL,
+				created_at timestamp DEFAULT now() NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS challenge_reps_thread_idx ON challenge_reps (thread_id)`,
+			`CREATE INDEX IF NOT EXISTS rep_history_issuer_idx ON rep_history (issued_by, created_at)`,
+		],
+	},
 ];

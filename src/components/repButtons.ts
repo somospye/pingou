@@ -10,6 +10,7 @@ import {
 	status,
 } from "@/discord/cards";
 import { CUSTOM_IDS } from "@/discord/customIds";
+import { RepDeniedError } from "@/repositories/reputationRepository";
 
 const STAFF_ROLES = [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER];
 
@@ -59,16 +60,36 @@ export default class RepButtons extends ComponentCommand {
 			return ctx.write({ ...ephemeral(status("info", "Este punto de rep ya fue procesado")) });
 		}
 
-		await ctx.deferUpdate();
-		await runtime.repos.reputation.deletePendingById(pendingId);
+		if (pending.receiverId === ctx.author.id) {
+			return ctx.write({ ...ephemeral(status("error", "No puedes aprobarte rep a ti mismo")) });
+		}
 
-		const { points, addedRoles } = await runtime.services.reputation.addRep(
-			guildId,
-			pending.receiverId,
-			pending.giverId,
-			1,
-			"ayuda",
-		);
+		await ctx.deferUpdate();
+		const isAdmin = (ctx.member?.roles.keys ?? []).includes(CONFIG.ROLES.ADMIN);
+		let result: Awaited<ReturnType<typeof runtime.services.reputation.addRep>>;
+		try {
+			result = await runtime.services.reputation.addRep(
+				guildId,
+				pending.receiverId,
+				pending.giverId,
+				1,
+				"ayuda",
+				{
+					limits: isAdmin ? undefined : "receiver",
+					// Tomar el pendiente en la misma transacción: si dos clics llegan a la
+					// vez, solo uno da el punto, y si la rep falla el pendiente sigue ahí.
+					beforeInsert: async (tx) => {
+						if (!(await runtime.repos.reputation.takePending(tx, pendingId))) {
+							throw new RepDeniedError("Ya procesado", "Este punto de rep ya fue procesado.");
+						}
+					},
+				},
+			);
+		} catch (error) {
+			if (!(error instanceof RepDeniedError)) throw error;
+			return ctx.followup({ ...ephemeral(status("info", error.title, error.message)) });
+		}
+		const { points, addedRoles } = result;
 
 		const receiverName = await ctx.client.members
 			.fetch(guildId, pending.receiverId)
