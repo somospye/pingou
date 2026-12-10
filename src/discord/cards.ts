@@ -1,15 +1,8 @@
-import {
-	type ActionRow,
-	type Button,
-	Container,
-	Section,
-	Separator,
-	TextDisplay,
-	Thumbnail,
-} from "seyfert";
-import { ComponentType, MessageFlags, Spacing } from "seyfert/lib/types";
+import { ActionRow, Button, Container, Section, Separator, TextDisplay, Thumbnail } from "seyfert";
+import { ButtonStyle, ComponentType, MessageFlags, Spacing } from "seyfert/lib/types";
 import { CONFIG, MOD_ACTION_LABELS } from "@/config";
 import type { ModActionType } from "@/core/types";
+import type { SecretFinding, SecretNotice } from "@/services/secretGuardService";
 import { formatDurationForModEmbed } from "@/utils/duration";
 import type { SystemStats } from "@/utils/system";
 import { type EmojiName, emoji } from "./emojis";
@@ -910,5 +903,99 @@ export function systemStatsCard(
 				),
 		],
 		footer: [timestamp()],
+	});
+}
+
+// ── Claves expuestas ──────────────────────────────────────────────────────
+
+function findingLine(finding: SecretFinding): string {
+	const where = finding.source ? ` · en \`${finding.source}\`` : "";
+	return `**${finding.label}** · \`${finding.masked}\`${where}\n-# ${finding.revokeHint}`;
+}
+
+/** Hasta 5 botones de enlace para revocar, uno por servicio. */
+function revokeRow(findings: readonly SecretFinding[]): ActionRow<Button> | null {
+	const seen = new Set<string>();
+	const buttons: Button[] = [];
+	for (const finding of findings) {
+		if (!finding.revokeUrl || seen.has(finding.revokeUrl) || buttons.length >= 5) continue;
+		seen.add(finding.revokeUrl);
+		buttons.push(
+			new Button()
+				.setStyle(ButtonStyle.Link)
+				.setURL(finding.revokeUrl)
+				.setLabel(`Revocar en ${finding.service ?? finding.label}`.slice(0, 80)),
+		);
+	}
+	return buttons.length > 0 ? new ActionRow<Button>().setComponents(buttons) : null;
+}
+
+const labels = (findings: readonly SecretFinding[]) => [...new Set(findings.map((f) => f.label))];
+
+export function secretLeakDMCard(data: {
+	channelId: string;
+	findings: readonly SecretFinding[];
+	hiddenContent: string;
+}): Card {
+	const row = revokeRow(data.findings);
+	const hidden = data.hiddenContent.trim();
+	return card({
+		color: COLORS.red,
+		icon: "key",
+		title: "Tus claves quedaron expuestas",
+		body: [
+			`Borré tu mensaje en <#${data.channelId}> porque tenía datos que dan acceso a tus cuentas.`,
+			"**Revócalas ahora.** Aunque lo borré enseguida, alguien pudo verlo o copiarlo.",
+			"",
+			...data.findings.slice(0, 10).map(findingLine),
+			data.findings.length > 10 && `-# Y ${data.findings.length - 10} más.`,
+			hidden && "",
+			hidden && "**Tu mensaje sin las claves**",
+			hidden && quote(hidden, 1500),
+		],
+		rows: row ? [row] : [],
+		footer: ["No guardé tus claves: solo revisé el mensaje y lo descarté"],
+	});
+}
+
+export function secretLeakNoticeCard(userId: string, findings: readonly SecretFinding[]): Card {
+	return card({
+		color: COLORS.red,
+		icon: "key",
+		title: "Borré un mensaje con claves expuestas",
+		body: [
+			`<@${userId}> tu mensaje tenía: ${labels(findings).join(", ")}.`,
+			"No pude escribirte por MD. **Revócalas ahora**: alguien pudo verlas.",
+		],
+		footer: ["Este aviso se borra en 20 segundos"],
+	});
+}
+
+const NOTICE_LABEL: Record<SecretNotice, string> = {
+	dm: "por MD",
+	channel: "en el canal (tiene los MD cerrados)",
+	none: "no se pudo avisar",
+};
+
+export function secretLeakLogCard(data: {
+	userId: string;
+	userTag: string;
+	channelId: string;
+	findings: readonly SecretFinding[];
+	notice: SecretNotice;
+}): Card {
+	const files = [...new Set(data.findings.map((f) => f.source).filter(Boolean))];
+	return card({
+		color: COLORS.orange,
+		icon: "key",
+		title: "Mensaje con claves borrado",
+		body: [
+			field("Usuario", `${data.userTag} (<@${data.userId}>)`),
+			field("Canal", `<#${data.channelId}>`),
+			field("Encontrado", labels(data.findings).join(", ")),
+			files.length > 0 && field("Archivos", files.map((name) => `\`${name}\``).join(", ")),
+			field("Aviso", NOTICE_LABEL[data.notice]),
+		],
+		footer: ["Los valores no se guardan ni se muestran", timestamp()],
 	});
 }

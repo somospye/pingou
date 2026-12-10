@@ -51,6 +51,7 @@ export const EMOJIS = {
 	idea: "💡",
 	calendar: "📅",
 	skull: "💀",
+	key: "🔑",
 } as const;
 
 export type EmojiName = keyof typeof EMOJIS;
