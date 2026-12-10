@@ -63,6 +63,15 @@ describe("secret detection", () => {
 		expect(findSecrets(text)).toEqual([]);
 	});
 
+	test("prefixed tokens count even when cut short or typed by hand", () => {
+		const typed = `${["gh", "p_"].join("")}GFXDHFISJEOWIJFSHUSDHUFSDFSD`;
+		expect(findSecrets(`mi token es ${typed}`).map((match) => match.kind.label)).toEqual([
+			"Token de GitHub",
+		]);
+		expect(findSecrets(`${["gh", "p_"].join("")}corto`)).toEqual([]);
+		expect(findSecrets("uso hf_hub_download para bajar el modelo")).toEqual([]);
+	});
+
 	test("each region counts once", () => {
 		const token = fakeSecrets["Token de bot de Discord"]?.() ?? "";
 		const found = findSecrets(`DISCORD_TOKEN=${token}`);

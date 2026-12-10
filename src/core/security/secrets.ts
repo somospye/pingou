@@ -24,6 +24,9 @@ export interface SecretMatch {
 	readonly length: number;
 }
 
+// Las claves con prefijo propio (ghp_, glpat-, npm_, hf_, sk-proj-...) se
+// aceptan desde 20 caracteres: el prefijo ya dice qué son, y así también
+// cuentan los tokens cortados o escritos a mano.
 const ENV_KEY =
 	"[A-Za-z0-9_]*(?:TOKEN|SECRET|API_?KEY|APIKEY|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|CLIENT_SECRET)[A-Za-z0-9_]*";
 
@@ -47,7 +50,7 @@ export const SECRET_KINDS: readonly SecretKind[] = [
 	{
 		id: "github",
 		label: "Token de GitHub",
-		pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/g,
+		pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
 	},
 	{
 		id: "gitlab",
@@ -57,12 +60,12 @@ export const SECRET_KINDS: readonly SecretKind[] = [
 	{
 		id: "anthropic",
 		label: "Clave de Anthropic",
-		pattern: /\bsk-ant-[a-z]+\d{2}-[A-Za-z0-9_-]{40,}\b/g,
+		pattern: /\bsk-ant-[a-z]+\d{2}-[A-Za-z0-9_-]{20,}\b/g,
 	},
 	{
 		id: "openai",
 		label: "Clave de OpenAI",
-		pattern: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{40,}\b/g,
+		pattern: /\bsk-(?:proj-|svcacct-|admin-)[A-Za-z0-9_-]{20,}\b|\bsk-[A-Za-z0-9]{32,}\b/g,
 	},
 	{
 		id: "aws",
@@ -87,12 +90,12 @@ export const SECRET_KINDS: readonly SecretKind[] = [
 	{
 		id: "npm",
 		label: "Token de npm",
-		pattern: /\bnpm_[A-Za-z0-9]{36}\b/g,
+		pattern: /\bnpm_[A-Za-z0-9]{20,}\b/g,
 	},
 	{
 		id: "huggingface",
 		label: "Token de Hugging Face",
-		pattern: /\bhf_[A-Za-z]{34,}\b/g,
+		pattern: /\bhf_[A-Za-z0-9]{20,}\b/g,
 	},
 	{
 		id: "nvidia",
