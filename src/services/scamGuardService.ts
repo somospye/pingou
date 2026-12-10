@@ -36,6 +36,8 @@ export interface PunishResult {
 }
 
 const MAX_SHORT_LINKS = 3;
+/** Cuántos mensajes recuerda para no avisar dos veces del mismo. */
+const MAX_REMEMBERED_ALERTS = 5_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -46,6 +48,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Sospechoso: aviso al staff para que decida. No guarda mensajes.
  */
 export class ScamGuardService {
+	/**
+	 * Mensajes sospechosos ya avisados. Discord edita el mensaje para agregar
+	 * la vista previa del enlace, y sin esto el aviso llegaría dos veces.
+	 */
+	private readonly alerted = new Set<string>();
+
 	constructor(
 		private readonly domains: ScamDomainService,
 		private readonly moderation: ModerationService,
@@ -222,6 +230,12 @@ export class ScamGuardService {
 		content: string;
 		reasons: string[];
 	}): Promise<void> {
+		if (this.alerted.has(data.messageId)) return;
+		this.alerted.add(data.messageId);
+		if (this.alerted.size > MAX_REMEMBERED_ALERTS) {
+			const oldest = this.alerted.values().next().value;
+			if (oldest) this.alerted.delete(oldest);
+		}
 		await this.discord
 			.sendMessage(CONFIG.CHANNELS.REPORTS, { ...scamSuspectCard(data) })
 			.catch((error) => this.logger.error({ error }, "failed to alert suspicious message"));

@@ -228,6 +228,13 @@ describe("scam guard", () => {
 		expect(text(alert?.payload)).toContain("Mensaje sospechoso");
 		expect(text(alert?.payload)).toContain("parece imitar a GitHub");
 		expect(JSON.stringify(alert?.payload)).toContain("Borrar y silenciar");
+
+		// Discord edita el mensaje al agregar la vista previa: no se avisa dos veces
+		const alerts = discord.messages.filter((m) => m.channelId === CONFIG.CHANNELS.REPORTS).length;
+		await handleScamGuard(message as never, client);
+		expect(discord.messages.filter((m) => m.channelId === CONFIG.CHANNELS.REPORTS).length).toBe(
+			alerts,
+		);
 	});
 
 	test("someone the bot cannot mute: deleted, warned by DM and reported, without a case", async () => {
