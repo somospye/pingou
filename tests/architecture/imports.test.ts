@@ -17,6 +17,7 @@ const COMPONENT_IDS: Record<string, string> = {
 	jobModal: CUSTOM_IDS.jobModal,
 	movePostVoteButton: CUSTOM_IDS.moveVote,
 	repButtons: CUSTOM_IDS.repApprove(0),
+	scamAppealAnswer: CUSTOM_IDS.scamAppealAnswer(true, 7, USER, USER),
 	scamAppealButton: CUSTOM_IDS.scamAppeal("123456789012345678", 7),
 	scamAppealModal: CUSTOM_IDS.scamAppealModal("123456789012345678", 7),
 	scamAppealReview: CUSTOM_IDS.scamAppealAccept("123456789012345678", 7, USER),
@@ -101,6 +102,6 @@ describe("architecture", () => {
 			expect(instance.filter({ customId: "no-such-id" }), `${name} accepts a stranger`).toBe(false);
 			seen.add(name);
 		}
-		expect(seen.size).toBeGreaterThanOrEqual(16);
+		expect(seen.size).toBeGreaterThanOrEqual(17);
 	});
 });

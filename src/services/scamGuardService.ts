@@ -268,6 +268,8 @@ export class ScamGuardService {
 		caseId: number;
 		userId: string;
 		accepted: boolean;
+		/** Respuesta opcional del moderador para el usuario. */
+		response?: string;
 	}): Promise<void> {
 		if (data.accepted) {
 			await this.discord
@@ -277,7 +279,12 @@ export class ScamGuardService {
 		const guildName = await this.discord.fetchGuildName(data.guildId).catch(() => "el servidor");
 		await this.discord
 			.sendDM(data.userId, {
-				...appealResultDMCard({ accepted: data.accepted, caseId: data.caseId, guildName }),
+				...appealResultDMCard({
+					accepted: data.accepted,
+					caseId: data.caseId,
+					guildName,
+					response: data.response,
+				}),
 			})
 			.catch(() => {});
 	}

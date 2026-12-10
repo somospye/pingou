@@ -24,6 +24,9 @@ export const CUSTOM_IDS = {
 		`scam-appeal-ok:${guildId}:${caseId}:${userId}`,
 	scamAppealReject: (guildId: string, caseId: number, userId: string) =>
 		`scam-appeal-no:${guildId}:${caseId}:${userId}`,
+	/** Modal de respuesta del moderador; lleva el mensaje de la apelación para cerrarla. */
+	scamAppealAnswer: (accepted: boolean, caseId: number, userId: string, messageId: string) =>
+		`scam-appeal-answer:${accepted ? "ok" : "no"}:${caseId}:${userId}:${messageId}`,
 	scamSuspectDelete: (channelId: string, messageId: string, userId: string) =>
 		`scam-suspect-del:${channelId}:${messageId}:${userId}`,
 	scamSuspectIgnore: (channelId: string, messageId: string, userId: string) =>
@@ -124,4 +127,18 @@ export function parseScamSuspect(
 	const match = /^scam-suspect-(del|ok):(\d+):(\d+):(\d+)$/.exec(customId);
 	if (!match?.[2] || !match[3] || !match[4]) return null;
 	return { remove: match[1] === "del", channelId: match[2], messageId: match[3], userId: match[4] };
+}
+
+/** Envío del modal de respuesta del moderador a una apelación. */
+export function parseScamAppealAnswer(
+	customId: string,
+): { accepted: boolean; caseId: number; userId: string; messageId: string } | null {
+	const match = /^scam-appeal-answer:(ok|no):(\d+):(\d+):(\d+)$/.exec(customId);
+	if (!match?.[2] || !match[3] || !match[4]) return null;
+	return {
+		accepted: match[1] === "ok",
+		caseId: Number(match[2]),
+		userId: match[3],
+		messageId: match[4],
+	};
 }

@@ -1,20 +1,16 @@
-import { ComponentCommand, type ComponentContext } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
+import { ComponentCommand, type ComponentContext, Label, Modal, TextInput } from "seyfert";
+import { TextInputStyle } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { getRuntime } from "@/core/container";
-import {
-	COLORS,
-	closeCardJson,
-	ephemeral,
-	noPermissionsCard,
-	type RawComponent,
-	timestamp,
-} from "@/discord/cards";
-import { parseScamAppealReview } from "@/discord/customIds";
+import { ephemeral, noPermissionsCard } from "@/discord/cards";
+import { CUSTOM_IDS, parseScamAppealReview } from "@/discord/customIds";
 
 const STAFF_ROLES = [CONFIG.ROLES.ADMIN, CONFIG.ROLES.MODERATOR, CONFIG.ROLES.HELPER];
 
-/** Botones del moderador sobre una apelación: quitar o mantener el silencio. */
+/**
+ * Botones del moderador sobre una apelación. Abren un formulario con una
+ * respuesta opcional para el usuario; la decisión se aplica al enviarlo
+ * (`scamAppealAnswer.ts`).
+ */
 export default class ScamAppealReview extends ComponentCommand {
 	override componentType = "Button" as const;
 
@@ -30,14 +26,28 @@ export default class ScamAppealReview extends ComponentCommand {
 			return ctx.write({ ...ephemeral(noPermissionsCard()) });
 		}
 
-		await getRuntime().services.scamGuard.resolveAppeal(parsed);
-		const line = parsed.accepted
-			? `Silencio quitado por <@${ctx.author.id}> · ${timestamp()}`
-			: `Silencio mantenido por <@${ctx.author.id}> · ${timestamp()}`;
-		const raw = (ctx.message.components ?? []).map((c) => c.toJSON()) as unknown as RawComponent[];
-		return ctx.update({
-			components: closeCardJson(raw, line, parsed.accepted ? COLORS.green : COLORS.grey),
-			flags: MessageFlags.IsComponentsV2,
-		} as Parameters<typeof ctx.update>[0]);
+		const modal = new Modal()
+			.setCustomId(
+				CUSTOM_IDS.scamAppealAnswer(parsed.accepted, parsed.caseId, parsed.userId, ctx.message.id),
+			)
+			.setTitle(parsed.accepted ? "Quitar el silencio" : "Mantener el silencio")
+			.setComponents([
+				new Label()
+					.setLabel("Respuesta para el usuario (opcional)")
+					.setDescription("Le llega por MD junto con la decisión.")
+					.setComponent(
+						new TextInput()
+							.setCustomId("respuesta")
+							.setPlaceholder(
+								parsed.accepted
+									? "Ej: revisamos tu cuenta y todo está en orden"
+									: "Ej: el enlace se mandó desde tu cuenta varias veces",
+							)
+							.setStyle(TextInputStyle.Paragraph)
+							.setLength({ max: 1000 })
+							.setRequired(false),
+					),
+			]);
+		await ctx.modal(modal);
 	}
 }

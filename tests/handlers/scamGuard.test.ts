@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import ScamAppealAnswer from "@/components/scamAppealAnswer";
 import ScamAppealButton from "@/components/scamAppealButton";
 import ScamAppealModal from "@/components/scamAppealModal";
 import ScamAppealReview from "@/components/scamAppealReview";
@@ -210,7 +211,13 @@ describe("scam guard", () => {
 		const dm = discord.dms.at(-1);
 		expect(text(dm?.payload)).toContain("Te silenciamos 7 días en PyE");
 		expect(text(dm?.payload)).toContain("Cambia tu contraseña");
-		expect(JSON.stringify(dm?.payload)).toContain(CUSTOM_IDS.scamAppeal(GUILD, row?.id ?? 0));
+		const section = cardJson(dm?.payload as never)[0]?.components?.find((c) => c.type === 9);
+		expect(section?.components?.[0]?.content).toContain("Si fue un error");
+		expect(section?.accessory).toMatchObject({
+			type: 2,
+			custom_id: CUSTOM_IDS.scamAppeal(GUILD, row?.id ?? 0),
+			label: "Apelar",
+		});
 	});
 
 	test("suspicious messages stay and the staff gets buttons to decide", async () => {
@@ -320,10 +327,32 @@ describe("scam guard", () => {
 		expect(text(stranger.calls.writes[0])).toContain("No encontré ese caso");
 	});
 
-	test("appeal review: only staff, accepting lifts the mute and tells the user", async () => {
+	test("appeal review: only staff, the buttons open a form with an optional answer", async () => {
 		const [row] = await runtime.repos.moderation.findByTargetUser(USER, GUILD);
 		const caseId = row?.id ?? 0;
-		const message = {
+		const message = { id: "444444444444444444", components: [] };
+		const outsider = componentContext(CUSTOM_IDS.scamAppealAccept(GUILD, caseId, USER), {
+			member: { roles: { keys: [] } },
+			message,
+		});
+		await new ScamAppealReview().run(outsider.ctx);
+		expect(text(outsider.calls.writes[0])).toContain("Acceso denegado");
+
+		let opened: { toJSON(): { custom_id: string } } | null = null;
+		const accept = componentContext(CUSTOM_IDS.scamAppealAccept(GUILD, caseId, USER), {
+			message,
+			modal: async (value: never) => (opened = value),
+		});
+		await new ScamAppealReview().run(accept.ctx);
+		const form = opened?.toJSON();
+		expect(JSON.stringify(form)).toContain("Respuesta para el usuario (opcional)");
+		expect(form?.custom_id).toBe(CUSTOM_IDS.scamAppealAnswer(true, caseId, USER, message.id));
+	});
+
+	test("appeal answer: applies the decision, DMs the answer and closes the card", async () => {
+		const [row] = await runtime.repos.moderation.findByTargetUser(USER, GUILD);
+		const caseId = row?.id ?? 0;
+		const original = {
 			components: [
 				{
 					toJSON: () => ({
@@ -336,28 +365,43 @@ describe("scam guard", () => {
 				},
 			],
 		};
-		const outsider = componentContext(CUSTOM_IDS.scamAppealAccept(GUILD, caseId, USER), {
-			member: { roles: { keys: [] } },
-			message,
-		});
-		await new ScamAppealReview().run(outsider.ctx);
+		const answer = (accepted: boolean, respuesta: string, roles = [CONFIG.ROLES.ADMIN]) => {
+			const updates: unknown[] = [];
+			const result = modalContext(
+				CUSTOM_IDS.scamAppealAnswer(accepted, caseId, USER, "444444444444444444"),
+				{ respuesta },
+				{
+					guildId: GUILD,
+					member: { roles: { keys: roles } },
+					client: { messages: { fetch: async () => original } },
+					update: async (body: unknown) => updates.push(body),
+				},
+			);
+			return { ...result, updates };
+		};
+
+		const outsider = answer(true, "hola", []);
+		await new ScamAppealAnswer().run(outsider.ctx);
 		expect(text(outsider.calls.writes[0])).toContain("Acceso denegado");
 
-		const accept = componentContext(CUSTOM_IDS.scamAppealAccept(GUILD, caseId, USER), {
-			message,
-		});
-		await new ScamAppealReview().run(accept.ctx);
+		const accepted = answer(true, "Revisamos tu cuenta y todo está en orden");
+		await new ScamAppealAnswer().run(accepted.ctx);
 		expect(discord.timeouts.at(-1)).toEqual({ guildId: GUILD, userId: USER, durationMs: null });
-		expect(text(discord.dms.at(-1)?.payload)).toContain("Te quitamos el silencio");
-		const updated = accept.calls.updates[0] as { components: RawComponent[] };
-		expect(JSON.stringify(updated)).toContain("Silencio quitado por");
-		expect(updated.components[0]?.components?.map((c) => c.type)).toEqual([10, 10]);
+		const dm = text(discord.dms.at(-1)?.payload);
+		expect(dm).toContain("Te quitamos el silencio");
+		expect(dm).toContain("Respuesta del moderador");
+		expect(dm).toContain("> Revisamos tu cuenta y todo está en orden");
+		const closed = accepted.updates[0] as { components: RawComponent[] };
+		expect(closed.components[0]?.components?.map((c) => c.type)).toEqual([10, 10, 10]);
+		expect(JSON.stringify(closed)).toContain("Respuesta enviada");
+		expect(JSON.stringify(closed)).toContain("Silencio quitado por");
 
-		const reject = componentContext(CUSTOM_IDS.scamAppealReject(GUILD, caseId, USER), {
-			message,
-		});
-		await new ScamAppealReview().run(reject.ctx);
-		expect(text(discord.dms.at(-1)?.payload)).toContain("Tu apelación fue rechazada");
+		const rejected = answer(false, "");
+		await new ScamAppealAnswer().run(rejected.ctx);
+		const rejectedDm = text(discord.dms.at(-1)?.payload);
+		expect(rejectedDm).toContain("Tu apelación fue rechazada");
+		expect(rejectedDm).not.toContain("Respuesta del moderador");
+		expect(JSON.stringify(rejected.updates[0])).toContain("Silencio mantenido por");
 	});
 
 	test("suspect buttons: delete and mute, or ignore", async () => {

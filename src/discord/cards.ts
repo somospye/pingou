@@ -979,7 +979,10 @@ export function secretLeakLogCard(data: {
 
 // ── Anti-estafas ──────────────────────────────────────────────────────────
 
-/** MD al que mandó un enlace de estafa, con el botón para apelar. */
+/**
+ * MD al que mandó un enlace de estafa. El botón para apelar va al lado del
+ * texto que lo explica, como accesorio de una sección.
+ */
 export function scamDMCard(data: {
 	guildId: string;
 	guildName: string;
@@ -987,26 +990,32 @@ export function scamDMCard(data: {
 	days: number;
 	detail: string;
 }): Card {
-	return card({
-		color: COLORS.red,
-		icon: "mute",
-		title: `Te silenciamos ${data.days} días en ${data.guildName}`,
-		body: [
-			`Tu cuenta mandó un enlace de estafa (${data.detail}) y borramos el mensaje.`,
-			"Lo más probable es que alguien haya entrado a tu cuenta. **Cambia tu contraseña, cierra sesión en todos los dispositivos y activa la verificación en dos pasos.**",
-			"",
-			"Si fue un error, apela y un moderador revisará tu caso.",
-		],
-		rows: [
-			new ActionRow<Button>().setComponents([
-				new Button()
-					.setCustomId(CUSTOM_IDS.scamAppeal(data.guildId, data.caseId))
-					.setLabel("Apelar")
-					.setStyle(ButtonStyle.Primary),
-			]),
-		],
-		footer: [`Caso #${data.caseId}`],
-	});
+	const container = new Container()
+		.setColor(COLORS.red)
+		.addComponents(
+			new TextDisplay().setContent(
+				`### ${emoji("mute")} Te silenciamos ${data.days} días en ${data.guildName}`,
+			),
+			new TextDisplay().setContent(
+				join([
+					`Tu cuenta mandó un enlace de estafa (${data.detail}) y borramos el mensaje.`,
+					"Lo más probable es que alguien haya entrado a tu cuenta. **Cambia tu contraseña, cierra sesión en todos los dispositivos y activa la verificación en dos pasos.**",
+				]),
+			),
+			new Section()
+				.addComponents(
+					new TextDisplay().setContent("Si fue un error, apela y un moderador revisará tu caso."),
+				)
+				.setAccessory(
+					new Button()
+						.setCustomId(CUSTOM_IDS.scamAppeal(data.guildId, data.caseId))
+						.setLabel("Apelar")
+						.setStyle(ButtonStyle.Primary),
+				),
+			new Separator().setDivider(true).setSpacing(Spacing.Small),
+			new TextDisplay().setContent(`-# Caso #${data.caseId}`),
+		);
+	return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
 /** Aviso al staff de un mensaje sospechoso, para que decida. */
@@ -1133,7 +1142,12 @@ export function appealResultDMCard(data: {
 	accepted: boolean;
 	caseId: number;
 	guildName: string;
+	/** Lo que el moderador le quiso decir, si escribió algo. */
+	response?: string;
 }): Card {
+	const response = data.response?.trim()
+		? ["", "**Respuesta del moderador**", quote(data.response.trim(), 1000)]
+		: [];
 	return data.accepted
 		? card({
 				color: COLORS.green,
@@ -1141,6 +1155,7 @@ export function appealResultDMCard(data: {
 				title: "Te quitamos el silencio",
 				body: [
 					`Un moderador revisó tu apelación del caso #${data.caseId} en ${data.guildName} y la aceptó. Ya puedes volver a escribir.`,
+					...response,
 				],
 			})
 		: card({
@@ -1149,6 +1164,7 @@ export function appealResultDMCard(data: {
 				title: "Tu apelación fue rechazada",
 				body: [
 					`Un moderador revisó tu apelación del caso #${data.caseId} en ${data.guildName} y el silencio sigue.`,
+					...response,
 				],
 			});
 }
@@ -1161,6 +1177,8 @@ export function closeCardJson(
 	components: readonly RawComponent[],
 	line: string,
 	color: number,
+	/** Texto que se agrega antes de la línea, por ejemplo la respuesta del moderador. */
+	extra?: string,
 ): RawComponent[] {
 	const strip = (component: RawComponent): RawComponent | null => {
 		if (component.type === ComponentType.ActionRow) return null;
@@ -1180,6 +1198,7 @@ export function closeCardJson(
 						accent_color: color,
 						components: [
 							...(component.components ?? []),
+							...(extra ? [{ type: ComponentType.TextDisplay, content: extra }] : []),
 							{ type: ComponentType.TextDisplay, content: `-# ${line}` },
 						],
 					}
