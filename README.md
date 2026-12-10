@@ -84,14 +84,20 @@ bun run dev
 | `RUN_MIGRATIONS` | Aplica migraciones al arrancar (`true` en Docker). |
 | `FEATURE_RESEARCH` | Activa la investigación web. |
 | `FEATURE_CENSOR` | Activa el censurador de palabras. |
+| `ENABLE_GUILD_MEMBERS` | Añade el intent privilegiado `GuildMembers`. |
 | `ENABLE_MESSAGE_CONTENT` | Añade el intent privilegiado `MessageContent`. |
 
 ### Intents
 
-El bot declara `GuildMembers` (necesario para bienvenida, restricción de voz e invite log).
-`MessageContent` queda apagado por defecto: sin ese intent el bot solo lee contenido de
-menciones/replies, DMs y mensajes propios. Si lo activás, habilitá el intent en el portal de
-Discord y poné `ENABLE_MESSAGE_CONTENT=true`.
+Los intents privilegiados quedan apagados por defecto. Si el bot los declara sin tenerlos
+aprobados en el portal de Discord, el gateway se cierra con `4014 Disallowed intents` y el bot no
+conecta.
+
+- `ENABLE_GUILD_MEMBERS=true`: bienvenida, restricción de voz a cuentas nuevas e invite log.
+- `ENABLE_MESSAGE_CONTENT=true`: sin este intent el bot solo lee el contenido de menciones,
+  replies, DMs, mensajes propios y el mensaje objetivo de un menú contextual.
+
+Actívalos solo cuando Discord los apruebe para la aplicación.
 
 ## Tests
 
