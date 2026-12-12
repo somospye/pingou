@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { AiRepository } from "@/repositories/aiRepository";
 import { CommunityRepository } from "@/repositories/communityRepository";
 import { CooldownRepository } from "@/repositories/cooldownRepository";
 import { InviteRepository } from "@/repositories/inviteRepository";
@@ -18,7 +17,6 @@ describe("repositories", () => {
 	let invites: InviteRepository;
 	let community: CommunityRepository;
 	let scheduler: SchedulerRepository;
-	let ai: AiRepository;
 
 	beforeAll(async () => {
 		database = await createTestDatabase();
@@ -29,7 +27,6 @@ describe("repositories", () => {
 		invites = new InviteRepository(database.db);
 		community = new CommunityRepository(database.db);
 		scheduler = new SchedulerRepository(database.db);
-		ai = new AiRepository(database.db);
 	});
 
 	afterAll(async () => {
@@ -173,23 +170,5 @@ describe("repositories", () => {
 		expect(due).toHaveLength(1);
 		expect(due[0]?.id).toBe("job:1");
 		expect(await scheduler.claimDue(new Date(), 10)).toHaveLength(0);
-	});
-
-	test("ai: history, summaries and sources", async () => {
-		await ai.addTurns("user", "channel", "guild", [
-			{ role: "user", content: "hola" },
-			{ role: "assistant", content: "hola!" },
-		]);
-		const recent = await ai.findRecent("user", "channel", new Date(Date.now() - 60_000), 10);
-		expect(recent.map((row) => row.content)).toEqual(["hola", "hola!"]);
-		await ai.saveSources("key1", ["https://a.dev"], new Date(Date.now() + 60_000));
-		expect(await ai.getSources("key1")).toEqual(["https://a.dev"]);
-		await ai.saveRecentSources(
-			"user",
-			[{ url: "https://a.dev", content: "texto" }],
-			new Date(Date.now() + 60_000),
-		);
-		expect((await ai.getRecentSources("user"))[0]?.url).toBe("https://a.dev");
-		expect(await ai.deleteByUser("user")).toBe(2);
 	});
 });

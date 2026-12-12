@@ -8,9 +8,6 @@ const CHANNEL = "987654321098765432";
 
 /** The custom id each component must accept, keyed by file name. */
 const COMPONENT_IDS: Record<string, string> = {
-	aiForgetButton: CUSTOM_IDS.aiForgetConfirm(USER),
-	aiReply: CUSTOM_IDS.aiForumReply,
-	aiSourceButton: CUSTOM_IDS.aiSources("abcdef12"),
 	bumpRoleButton: CUSTOM_IDS.bumpToggle,
 	casePagination: CUSTOM_IDS.caseNext(USER, 2),
 	deleteSuggestionButton: CUSTOM_IDS.suggestionDeleteConfirm(USER),
@@ -104,6 +101,6 @@ describe("architecture", () => {
 			expect(instance.filter({ customId: "no-such-id" }), `${name} accepts a stranger`).toBe(false);
 			seen.add(name);
 		}
-		expect(seen.size).toBeGreaterThanOrEqual(19);
+		expect(seen.size).toBeGreaterThanOrEqual(16);
 	});
 });

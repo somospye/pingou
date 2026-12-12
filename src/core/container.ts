@@ -1,33 +1,32 @@
 import type { Env } from "@/config";
-import { CONFIG } from "@/config";
 import type { Clock } from "@/core/clock";
 import { systemClock } from "@/core/clock";
 import { createLogger, type Logger } from "@/core/logger";
 import type { DiscordApi } from "@/core/ports";
+import { isSafePublicUrl } from "@/core/security/links";
 import type { DatabaseHandle } from "@/database/client";
-import { AiRepository } from "@/repositories/aiRepository";
 import { CommunityRepository } from "@/repositories/communityRepository";
 import { CooldownRepository } from "@/repositories/cooldownRepository";
 import { InviteRepository } from "@/repositories/inviteRepository";
 import { JobRepository } from "@/repositories/jobRepository";
 import { ModerationRepository } from "@/repositories/moderationRepository";
+import { PingouRepository } from "@/repositories/pingouRepository";
 import { ReputationRepository } from "@/repositories/reputationRepository";
 import { SchedulerRepository } from "@/repositories/schedulerRepository";
 import { UsersRepository } from "@/repositories/usersRepository";
 import { AdGuardService } from "@/services/adGuardService";
-import { AiService } from "@/services/ai/aiService";
-import { AiMemoryService } from "@/services/ai/memoryService";
-import { AiSdkProvider, type ModelConfig } from "@/services/ai/provider";
 import { BumpService } from "@/services/bumpService";
 import { InviteService } from "@/services/inviteService";
 import { JobService } from "@/services/jobService";
 import { ModerationService } from "@/services/moderationService";
 import { MovePostService } from "@/services/movePostService";
-import { PostQualityService } from "@/services/postQualityService";
+import { PingouService } from "@/services/pingou/engine";
+import { fetchTransport, LlmClient } from "@/services/pingou/llm";
+import { type PingouContext, settingsFromEnv } from "@/services/pingou/settings";
+import { loadExamples } from "@/services/pingou/voice";
 import { RateLimitService } from "@/services/rateLimitService";
 import { ReportService } from "@/services/reportService";
 import { ReputationService } from "@/services/reputationService";
-import { ResearchService } from "@/services/researchService";
 import { ScamDomainService } from "@/services/scamDomainService";
 import { ScamGuardService } from "@/services/scamGuardService";
 import { SchedulerService } from "@/services/schedulerService";
@@ -45,7 +44,7 @@ export interface Repositories {
 	jobs: JobRepository;
 	community: CommunityRepository;
 	scheduler: SchedulerRepository;
-	ai: AiRepository;
+	pingou: PingouRepository;
 }
 
 export interface Services {
@@ -75,10 +74,9 @@ export interface Runtime {
 	discord: DiscordApi;
 	repos: Repositories;
 	services: Services;
-	ai: AiService;
-	memory: AiMemoryService;
-	research: ResearchService;
-	postQuality: PostQualityService;
+	/** La IA de Pingou. */
+	pingou: PingouService;
+	pingouContext: PingouContext;
 }
 
 export interface CreateRuntimeOptions {
@@ -87,13 +85,10 @@ export interface CreateRuntimeOptions {
 	discord: DiscordApi;
 	clock?: Clock;
 	logger?: Logger;
-}
-
-function resolveModels(
-	override: readonly string[] | undefined,
-	fallback: readonly ModelConfig[],
-): readonly ModelConfig[] {
-	return override && override.length > 0 ? override.map((id) => ({ id })) : fallback;
+	/** Pruebas: reemplaza internet (la IA y sus herramientas). */
+	fetcher?: typeof fetch;
+	/** Pruebas: reemplaza las esperas de la IA. */
+	sleep?: (ms: number) => Promise<void>;
 }
 
 export function createRuntime(options: CreateRuntimeOptions): Runtime {
@@ -111,27 +106,8 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 		jobs: new JobRepository(db),
 		community: new CommunityRepository(db),
 		scheduler: new SchedulerRepository(db),
-		ai: new AiRepository(db),
+		pingou: new PingouRepository(db),
 	};
-
-	const provider = new AiSdkProvider({
-		apiKey: env.AI_API_KEY,
-		baseUrl: env.AI_BASE_URL,
-		models: {
-			FAST: resolveModels(env.AI_MODEL_FAST, CONFIG.AI.MODELS.FAST),
-			COMPLEX: resolveModels(env.AI_MODEL_COMPLEX, CONFIG.AI.MODELS.COMPLEX),
-			VISION: resolveModels(env.AI_MODEL_VISION, CONFIG.AI.MODELS.VISION),
-		},
-		timeouts: CONFIG.AI.TIMEOUT_MS,
-		logger,
-	});
-
-	const research = new ResearchService(logger);
-	const postQuality = new PostQualityService(provider, logger);
-	const memory = new AiMemoryService(repos.ai, clock);
-	const ai = new AiService(provider, research, memory, logger, {
-		researchEnabled: env.FEATURE_RESEARCH,
-	});
 
 	const scheduler = new SchedulerService(repos.scheduler, clock, logger);
 	const rateLimit = new RateLimitService(repos.cooldowns, clock);
@@ -139,7 +115,8 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	const reputation = new ReputationService(repos.reputation, discord, logger);
 	const invites = new InviteService(repos.invites, discord, logger);
 	const jobs = new JobService(repos.jobs, repos.users, discord, logger);
-	const adGuard = new AdGuardService(repos.community, clock, env.BOT_TOKEN);	const movePost = new MovePostService(repos.community, discord, clock, logger);
+	const adGuard = new AdGuardService(repos.community, clock, env.BOT_TOKEN);
+	const movePost = new MovePostService(repos.community, discord, clock, logger);
 	const report = new ReportService(discord, logger);
 	const voiceRestrict = new VoiceRestrictService(scheduler, discord, logger);
 	const bump = new BumpService(repos.community, scheduler, discord, logger);
@@ -154,8 +131,35 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 		repos.cooldowns,
 		discord,
 		logger,
-		(url) => research.isSafeUrl(url),
+		isSafePublicUrl,
 	);
+
+	const fetcher = options.fetcher ?? fetch;
+	const sleep =
+		options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+	const pingouContext: PingouContext = {
+		repo: repos.pingou,
+		llm: new LlmClient({
+			transport: env.AI_API_KEY ? fetchTransport(env.AI_BASE_URL, env.AI_API_KEY, fetcher) : null,
+			model: env.AI_MODEL,
+			textProviders: env.AI_TEXT_PROVIDERS,
+			visionProviders: env.AI_VISION_PROVIDERS,
+			dailyCallLimit: env.AI_DAILY_CALL_LIMIT,
+			perMinute: env.AI_RPM,
+			usage: repos.pingou,
+			clock,
+			logger,
+			sleep,
+		}),
+		settings: settingsFromEnv(env),
+		clock,
+		logger,
+		examples: loadExamples(env.AI_DATA_DIR),
+		random: Math.random,
+		sleep,
+		fetcher,
+	};
+	const pingou = new PingouService(pingouContext);
 
 	return {
 		env,
@@ -182,10 +186,8 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 			scamGuard,
 			starboard,
 		},
-		ai,
-		memory,
-		research,
-		postQuality,
+		pingou,
+		pingouContext,
 	};
 }
 

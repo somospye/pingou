@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
 	CUSTOM_IDS,
-	parseAiForgetConfirm,
-	parseAiSources,
 	parseCaseButton,
 	parseJobButton,
 	parseReport,
@@ -11,18 +9,6 @@ import {
 } from "@/discord/customIds";
 
 describe("custom ids", () => {
-	test("round-trips AI sources", () => {
-		const id = CUSTOM_IDS.aiSources("abcdef12");
-		expect(parseAiSources(id)).toBe("abcdef12");
-		expect(parseAiSources("ai-sources:zzz")).toBeNull();
-	});
-
-	test("round-trips forget confirmation", () => {
-		expect(parseAiForgetConfirm(CUSTOM_IDS.aiForgetConfirm("123456789012345678"))).toBe(
-			"123456789012345678",
-		);
-	});
-
 	test("parses case pagination", () => {
 		expect(parseCaseButton(CUSTOM_IDS.caseNext("123456789012345678", 2))).toEqual({
 			action: "next",

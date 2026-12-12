@@ -2,9 +2,9 @@ import { createEvent } from "seyfert";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
 import { handleAdGuard } from "./adGuard";
-import { handleAiMention } from "./aiMention";
 import { handleAutoThread } from "./autoThread";
 import { handleMemes } from "./memes";
+import { handlePingou } from "./pingou";
 import { handleScamGuard } from "./scamGuard";
 import { handleSecretGuard } from "./secretGuard";
 import { handleThanks } from "./thanks";
@@ -25,7 +25,8 @@ export default createEvent({
 
 		if (await handleAdGuard(message, client)) return;
 		if (await handleAutoThread(message, client)) return;
-		if (await handleAiMention(message, client)) return;
+		// La IA lee todo; si le hablaban a ella, no es un agradecimiento a otra persona
+		if (await handlePingou(message, client)) return;
 		await handleThanks(message, client);
 	},
 });

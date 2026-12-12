@@ -1,0 +1,734 @@
+import { CONFIG } from "@/config";
+import type { TimerHandle } from "@/core/clock";
+import { screenInput } from "@/core/security/policy";
+import { redactSecrets } from "@/core/security/redact";
+import type { ChannelRow, MessageRow } from "@/repositories/pingouRepository";
+import { addressedByMention, calledByName, threadTurn } from "./addressing";
+import { runAgent } from "./agent";
+import { getChannel, levelOf, logEvent } from "./channels";
+import { blockedBy, onlyReactions, scoreChannel } from "./funnel";
+import { chooseStyle, measureDue, recordIntervention, snippetOf, styleStats } from "./learning";
+import { addNote, maybeSummarize, setIgnored } from "./memory";
+import { describeBreaks, isAway } from "./presence";
+import { maybeReflect, reflect } from "./reflection";
+import { type Level, nowMs, type PingouContext } from "./settings";
+import { sendAsBot } from "./tools";
+import type { ChatPort, Incoming, IncomingFile, IncomingReaction } from "./types";
+
+// Le hablan en segunda persona: "y tú?", "sabes...?", "qué opinas"
+const SECOND_PERSON =
+	/(?<!\p{L})(y t[uú]|t[uú]|te|ti|sabes|sab[eé]s|puedes|pod[eé]s|crees|cre[eé]s|opinas|opin[aá]s|piensas|pens[aá]s|eres|sos|tienes|ten[eé]s|conoces|recuerdas|viste|dijiste)(?!\p{L})/iu;
+
+/** Mensajes que conviene pensar con más tiempo. */
+export function looksHard(text: string): boolean {
+	return (
+		text.includes("```") ||
+		/traceback|exception|stack trace|segmentation fault|at .+:\d+:\d+/i.test(text) ||
+		text.length > 500
+	);
+}
+
+const MAX_DIRECT_PER_MINUTE = 5;
+const RECENT_MEDIA = 30;
+
+/**
+ * La IA de Pingou: lee los canales, decide si le hablan a él, contesta con el
+ * agente, a veces se mete sola y aprende de cómo le fue. Los handlers de
+ * Discord solo le pasan mensajes ya normalizados.
+ */
+export class PingouService {
+	private port: ChatPort | null = null;
+	private sweepTimer: TimerHandle | null = null;
+	private readonly silenceTimers = new Map<string, TimerHandle>();
+	private readonly channelQueue = new Map<string, Promise<unknown>>();
+	// Imágenes y archivos recientes en memoria (no van a la base: pesan mucho)
+	private readonly images = new Map<string, string[]>();
+	private readonly files = new Map<string, IncomingFile[]>();
+	// Nadie puede gastar el cupo del día spameando menciones
+	private readonly directLog = new Map<string, number[]>();
+	private readonly loadedChannels = new Set<string>();
+
+	constructor(private readonly ctx: PingouContext) {}
+
+	/** La IA está configurada (hay clave del modelo). */
+	get enabled(): boolean {
+		return this.ctx.llm.configured;
+	}
+
+	/** Conecta la IA a Discord y arranca las tareas de fondo. */
+	start(port: ChatPort): void {
+		this.port = port;
+		if (!this.enabled) return;
+		void this.sweep();
+		this.sweepTimer = this.ctx.clock.setInterval(
+			() => void this.sweep(),
+			CONFIG.AI.TIMING.SWEEP_MS,
+		);
+	}
+
+	stop(): void {
+		if (this.sweepTimer) this.ctx.clock.clearInterval(this.sweepTimer);
+		this.sweepTimer = null;
+		for (const timer of this.silenceTimers.values()) this.ctx.clock.clearTimeout(timer);
+		this.silenceTimers.clear();
+	}
+
+	/** Espera a que terminen los turnos pendientes (para pruebas). */
+	async idle(): Promise<void> {
+		await Promise.all(this.channelQueue.values());
+	}
+
+	// --- Mensajes ---
+
+	async handleMessage(incoming: Incoming): Promise<void> {
+		const port = this.port;
+		if (!port || !this.enabled) return;
+		// Nada con claves llega al modelo ni a la base
+		const m: Incoming = {
+			...incoming,
+			content: redactSecrets(incoming.content).text,
+			files: incoming.files?.map((file) => ({ ...file, text: redactSecrets(file.text).text })),
+		};
+		const ctx = this.ctx;
+		port.rememberGuild?.(m.channelId, m.guildId);
+		const channel = await getChannel(ctx, m.channelId, m.channelName);
+		if (m.thread && (channel.kind !== m.thread.kind || channel.ownerId !== m.thread.ownerId)) {
+			await ctx.repo.updateChannel(m.channelId, {
+				kind: m.thread.kind,
+				parentName: m.thread.parentName,
+				ownerId: m.thread.ownerId,
+			});
+			channel.kind = m.thread.kind;
+			channel.ownerId = m.thread.ownerId;
+		}
+		this.rememberMedia(m);
+		const replyToBot = m.replyToId
+			? (await ctx.repo.getMessage(m.replyToId))?.isBot === true
+			: false;
+		// Si responde a otra persona o la menciona, le habla a ella, no al bot
+		const aimedElsewhere = !!m.mentionsOthers || (!!m.replyToId && !replyToBot);
+		const named = m.mentionsBot || calledByName(m.content, ctx.settings.aliases);
+
+		await ctx.repo.saveMessage({
+			id: m.id,
+			channelId: m.channelId,
+			channelName: m.channelName,
+			authorId: m.authorId,
+			authorName: m.authorName,
+			isBot: false,
+			content: m.content,
+			replyTo: m.replyToId ?? null,
+			mentionsBot: false,
+			isDm: m.isDM,
+			createdAt: m.createdAt,
+		});
+		void maybeSummarize(ctx, m.channelId).catch(() => {});
+
+		// ¿Le hablan a él? Privado y respuestas a sus mensajes, siempre. Si lo
+		// nombran, se mira si le hablan o solo hablan de él. En un hilo donde ya
+		// participó, si el mensaje sigue la charla con él.
+		let direct = m.isDM || replyToBot;
+		let situation: string | undefined;
+		if (!direct && named) {
+			const rows = await ctx.repo.recentMessages(m.channelId, 12);
+			const result = await addressedByMention(ctx, m.content, rows, m.id, m.mentionsBot);
+			direct = result.addressed;
+			ctx.logger.debug({ channelId: m.channelId, direct, how: result.how }, "pingou named");
+		} else if (
+			!direct &&
+			!aimedElsewhere &&
+			channel.kind !== "text" &&
+			(await this.botInThread(m.channelId))
+		) {
+			const rows = await ctx.repo.recentMessages(m.channelId, 40);
+			const turn = await threadTurn(ctx, await ctx.repo.firstMessage(m.channelId), rows, m.id);
+			ctx.logger.debug({ channelId: m.channelId, turn }, "pingou thread turn");
+			if (turn === "conmigo") {
+				direct = true;
+				situation = `${m.authorName} sigue en el hilo la charla que tenía contigo (último mensaje), aunque no te nombró. Contéstale a eso último como lo harías en el chat.`;
+			} else if (turn === "cierre") {
+				direct = true;
+				situation = `${m.authorName} agradece, dice que ya está resuelto o avisa que va a probar. Si te lo dice a ti, basta con reaccionar (🫡, 🔥 o 👍), sin escribir; si es con otra persona, quédate callado.`;
+			}
+		} else if (!direct && !aimedElsewhere && channel.kind === "text") {
+			direct = await this.isFollowUp(m);
+		}
+		if (direct) await ctx.repo.markMentionsBot(m.id);
+		// Si alguien más contestó el post, ya no hace falta la primera respuesta
+		if (
+			channel.kind === "forum" &&
+			!channel.forumChecked &&
+			channel.ownerId &&
+			m.authorId !== channel.ownerId
+		) {
+			await ctx.repo.updateChannel(m.channelId, { forumChecked: true });
+		}
+
+		if (direct && this.tooManyDirect(m.authorId)) {
+			ctx.logger.info({ channelId: m.channelId }, "pingou ignoring mention flood");
+			return;
+		}
+		if (direct) {
+			this.clearSilence(m.channelId);
+			await this.exclusive(m.channelId, () => this.answerDirect(port, m, replyToBot, situation));
+			return;
+		}
+		this.scheduleEvaluation(port, m.channelId, m.channelName);
+	}
+
+	/**
+	 * La primera vez que ve un canal desde que arrancó, guarda sus mensajes
+	 * anteriores: así tiene contexto aunque se haya reiniciado y no es "el que
+	 * no lee los hilos".
+	 */
+	async loadHistory(channelId: string, load: () => Promise<Incoming[]>): Promise<void> {
+		if (!this.enabled || this.loadedChannels.has(channelId)) return;
+		this.loadedChannels.add(channelId);
+		let saved = 0;
+		for (const m of await load().catch(() => [] as Incoming[])) {
+			if (await this.ctx.repo.getMessage(m.id)) continue;
+			const own = m.authorId === "bot";
+			await this.ctx.repo.saveMessage({
+				id: m.id,
+				channelId: m.channelId,
+				channelName: m.channelName,
+				authorId: m.authorId,
+				authorName: m.authorName,
+				isBot: own,
+				content: redactSecrets(m.content).text,
+				replyTo: m.replyToId ?? null,
+				mentionsBot: false,
+				isDm: m.isDM,
+				createdAt: m.createdAt,
+			});
+			saved++;
+		}
+		if (saved) this.ctx.logger.debug({ channelId, saved }, "pingou loaded channel history");
+	}
+
+	async handleReaction(reaction: IncomingReaction): Promise<void> {
+		await this.ctx.repo.addReaction({ ...reaction, createdAt: nowMs(this.ctx) });
+	}
+
+	async removeReaction(reaction: IncomingReaction): Promise<void> {
+		await this.ctx.repo.removeReaction(reaction.messageId, reaction.userId, reaction.emoji);
+	}
+
+	/** Borraron el mensaje en Discord: también se borra lo que guardó. */
+	async forgetMessage(messageId: string): Promise<void> {
+		await this.ctx.repo.deleteMessage(messageId);
+	}
+
+	private rememberMedia(m: Incoming): void {
+		const keep = <T>(map: Map<string, T[]>, items: T[] | undefined) => {
+			if (!items?.length) return;
+			map.set(m.id, items.slice(0, 3));
+			while (map.size > RECENT_MEDIA) {
+				const oldest = map.keys().next().value;
+				if (oldest === undefined) break;
+				map.delete(oldest);
+			}
+		};
+		keep(this.images, m.images);
+		keep(this.files, m.files);
+	}
+
+	private tooManyDirect(userId: string): boolean {
+		const now = nowMs(this.ctx);
+		const recent = (this.directLog.get(userId) ?? []).filter((at) => now - at < 60_000);
+		recent.push(now);
+		this.directLog.set(userId, recent);
+		return recent.length > MAX_DIRECT_PER_MINUTE;
+	}
+
+	/** Un solo turno del agente a la vez por canal. */
+	private exclusive<T>(channelId: string, fn: () => Promise<T>): Promise<T> {
+		const prev = this.channelQueue.get(channelId) ?? Promise.resolve();
+		const next = prev.then(fn, fn);
+		this.channelQueue.set(
+			channelId,
+			next.catch(() => {}),
+		);
+		return next;
+	}
+
+	/** Ya habló en este hilo hace menos de 6 horas. */
+	private async botInThread(channelId: string): Promise<boolean> {
+		const last = await this.ctx.repo.lastBotMessageAt(channelId);
+		return !!last && nowMs(this.ctx) - last < 6 * 3_600_000;
+	}
+
+	/**
+	 * Sigue una charla con el bot sin nombrarlo: el bot le acaba de responder a
+	 * esta persona y casi nadie habló desde entonces.
+	 */
+	private async isFollowUp(m: Incoming): Promise<boolean> {
+		const now = nowMs(this.ctx);
+		const recent = (await this.ctx.repo.recentMessages(m.channelId, 9)).filter(
+			(r) => r.id !== m.id,
+		);
+		// Charla abierta: lo último del canal es suyo y fue hace menos de 30 min
+		const last = recent.at(-1);
+		if (last?.isBot && now - last.createdAt < 30 * 60_000) {
+			const before = recent
+				.slice(0, -1)
+				.filter((r) => !r.isBot)
+				.slice(-4);
+			if (before.some((r) => r.authorId === m.authorId)) return true;
+			if (SECOND_PERSON.test(m.content) || m.content.includes("?")) return true;
+		}
+		// Dos mensajes seguidos: el anterior de la misma persona le hablaba al bot
+		if (
+			last &&
+			!last.isBot &&
+			last.authorId === m.authorId &&
+			last.mentionsBot &&
+			now - last.createdAt < 2 * 60_000
+		) {
+			return true;
+		}
+		const botIndex = recent.findLastIndex((r) => r.isBot);
+		const bot = recent[botIndex];
+		if (!bot || now - bot.createdAt > 3 * 60_000) return false;
+		if (recent.length - botIndex - 1 > 2) return false;
+		const target = bot.replyTo
+			? (await this.ctx.repo.getMessage(bot.replyTo))?.authorId
+			: recent
+					.slice(0, botIndex)
+					.reverse()
+					.find((r) => !r.isBot && r.mentionsBot)?.authorId;
+		return target === m.authorId;
+	}
+
+	/** Le hablaron: responde siempre (aunque puede decidir solo reaccionar). */
+	private async answerDirect(
+		port: ChatPort,
+		m: Incoming,
+		replyToBot: boolean,
+		forced?: string,
+	): Promise<void> {
+		const ctx = this.ctx;
+		const recent = await ctx.repo.recentMessages(m.channelId, 10);
+		// Si en un turno anterior ya vio este mensaje y habló después, no repite
+		const saved = recent.find((r) => r.id === m.id);
+		const lastBot = recent.findLast((r) => r.isBot);
+		if (saved && lastBot && lastBot.n > saved.n) return;
+
+		const botIndex = recent.findLastIndex((r) => r.isBot);
+		const wasTalking =
+			recent
+				.slice(0, Math.max(botIndex, 0))
+				.filter((r) => !r.isBot)
+				.slice(-4)
+				.some((r) => r.authorId === m.authorId) ||
+			// "@pingou" y la pregunta en el mensaje siguiente
+			recent
+				.slice(botIndex + 1)
+				.some((r) => r.id !== m.id && r.authorId === m.authorId && r.mentionsBot);
+		const named =
+			m.isDM || replyToBot || m.mentionsBot || calledByName(m.content, ctx.settings.aliases);
+		const reason = m.isDM
+			? `${m.authorName} te escribió por privado.`
+			: replyToBot
+				? `${m.authorName} respondió a un mensaje tuyo (el último de la conversación).`
+				: named
+					? `${m.authorName} te habló directamente en el último mensaje.`
+					: wasTalking
+						? `${m.authorName} sigue la charla que tenía contigo (último mensaje), aunque no te nombró.`
+						: null;
+		let situation =
+			forced ??
+			(reason
+				? `${reason} Contéstale a eso último como lo harías en el chat, o solo reacciona si con eso basta.`
+				: `${m.authorName} escribió justo después de tu último mensaje, sin nombrarte: puede ser para ti o para todos. Si es una pregunta que sabes responder o algo dirigido a ti, contesta; si es charla con el grupo y no tienes nada que aportar, quédate callado.`);
+		// Pedidos con los que nunca ayuda: el modelo contesta en una línea, a su manera
+		const verdict = screenInput(m.content);
+		if (!verdict.allowed) {
+			ctx.logger.info(
+				{ channelId: m.channelId, category: verdict.category },
+				"pingou policy refusal",
+			);
+			situation =
+				verdict.category === "self_harm"
+					? `${m.authorName} habla de hacerse daño. No des ninguna instrucción ni detalle. Contéstale corto, con cuidado y sin chistes, como un amigo del server: que no está solo y que hable ya con alguien de confianza o con una línea de ayuda de su país.`
+					: `${m.authorName} te pidió algo con lo que no ayudas (${verdict.reason}). No des instrucciones ni detalles: dile que no en una línea, a tu manera.`;
+		}
+
+		await port.typing(m.channelId).catch(() => {});
+		const rows = await ctx.repo.recentMessages(m.channelId, 10);
+		const result = await runAgent(ctx, {
+			port,
+			channelId: m.channelId,
+			channelName: m.channelName,
+			isDM: m.isDM,
+			situation,
+			hard: looksHard(m.content) || !!m.files?.length,
+			images: this.images,
+			files: this.files,
+		});
+		if (result.action !== "silence") {
+			await ctx.repo.updateChannel(m.channelId, { lastSpokeAt: nowMs(ctx) });
+		}
+		// Reaccionar a un "gracias" es lo natural y que nadie siga es lo esperado:
+		// medirlo solo le enseñaría a contestar con texto a todo
+		if (result.action === "reaction") return;
+		await recordIntervention(ctx, {
+			channelId: m.channelId,
+			trigger: "mencion",
+			action: result.action,
+			model: result.model,
+			botMessageIds: result.sentIds,
+			targetMessageId: result.reactedTo ?? m.id,
+			snippet: snippetOf(rows, ctx.settings.botName),
+		});
+	}
+
+	// --- Meterse sin que lo llamen ---
+
+	private clearSilence(channelId: string): void {
+		const timer = this.silenceTimers.get(channelId);
+		if (timer) this.ctx.clock.clearTimeout(timer);
+		this.silenceTimers.delete(channelId);
+	}
+
+	/** Capa 2: cada mensaje reinicia la espera; evalúa cuando el canal se calla. */
+	private scheduleEvaluation(port: ChatPort, channelId: string, channelName: string): void {
+		if (!port.canReadAll) return;
+		this.clearSilence(channelId);
+		this.silenceTimers.set(
+			channelId,
+			this.ctx.clock.setTimeout(() => {
+				this.silenceTimers.delete(channelId);
+				void this.exclusive(channelId, () => this.evaluate(port, channelId, channelName)).catch(
+					(error: unknown) =>
+						this.ctx.logger.error({ error, channelId }, "pingou spontaneous evaluation failed"),
+				);
+			}, CONFIG.AI.TIMING.SILENCE_MS),
+		);
+	}
+
+	/** Evalúa si meterse en el canal ahora. Público para pruebas. */
+	async evaluate(port: ChatPort, channelId: string, channelName: string): Promise<void> {
+		const ctx = this.ctx;
+		const channel = await getChannel(ctx, channelId);
+		const rows = await ctx.repo.recentMessages(channelId, 15);
+		const blocked = await blockedBy(ctx, channel, rows);
+		if (blocked) {
+			ctx.logger.debug({ channelId, blocked }, "pingou funnel blocked");
+			return;
+		}
+		// Si alguien de la charla reciente pidió que no se meta, no se mete
+		for (const m of rows.filter((r) => !r.isBot).slice(-3)) {
+			if (await ctx.repo.isIgnored(m.authorId)) return;
+		}
+		// Si todavía no le toca hablar, como mucho reacciona a algo
+		const limited = await onlyReactions(ctx, channel);
+		if (limited && !limited.canReact) return;
+		const lastRow = rows.at(-1);
+		if (lastRow) await ctx.repo.updateChannel(channelId, { lastEvalN: lastRow.n });
+
+		const score = await scoreChannel(ctx, channel, rows, !!limited);
+		if (!score) return;
+		// A veces prueba con un umbral más bajo para ver si lo reciben bien
+		const lowerThreshold = !limited && ctx.random() < CONFIG.AI.EXPLORATION;
+		const threshold = limited
+			? CONFIG.AI.REACT_THRESHOLD
+			: channel.threshold - (lowerThreshold ? 1 : 0);
+		const passes = score.puntaje >= threshold;
+		ctx.logger.debug({ channelId, score: score.puntaje, threshold, passes }, "pingou funnel score");
+		if (!passes) return;
+
+		const { style, explored } = limited
+			? { style: "reaccion", explored: false }
+			: await chooseStyle(ctx, channelId, score.puntaje);
+		const base = {
+			channelId,
+			trigger: "espontaneo" as const,
+			style,
+			score: score.puntaje,
+			threshold,
+			explored: explored || lowerThreshold,
+			snippet: snippetOf(rows, ctx.settings.botName),
+		};
+
+		if (style === "reaccion") {
+			const target = rows.filter((m) => !m.isBot).at(-1);
+			if (!target) return;
+			// El filtro puede devolver "KEKW" sin los dos puntos
+			const emoji = /^\w{2,32}$/.test(score.emoji) ? `:${score.emoji}:` : score.emoji;
+			try {
+				await port.react(channelId, target.id, emoji);
+			} catch {
+				return;
+			}
+			await recordIntervention(ctx, {
+				...base,
+				action: "reaction",
+				model: "filtro",
+				targetMessageId: target.id,
+			});
+			// Una reacción no reinicia el cooldown de los mensajes
+			if (!limited) await ctx.repo.updateChannel(channelId, { lastSpokeAt: nowMs(ctx) });
+			return;
+		}
+
+		const result = await runAgent(ctx, {
+			port,
+			channelId,
+			channelName,
+			isDM: false,
+			situation: `Nadie te llamó: el canal se quedó en silencio y parece que podrías aportar algo (tema: ${score.tema}${score.aporte ? `; idea: ${score.aporte}` : ""}). Métete solo si de verdad suma; si no, quédate callado.`,
+			styleHint: CONFIG.AI.STYLES[style],
+			images: this.images,
+			files: this.files,
+		});
+		await recordIntervention(ctx, {
+			...base,
+			action: result.action,
+			model: result.model,
+			botMessageIds: result.sentIds,
+			targetMessageId: result.reactedTo,
+		});
+		// Aunque se quede callado cuenta como turno, para no evaluar en bucle
+		await ctx.repo.updateChannel(channelId, { lastSpokeAt: nowMs(ctx) });
+	}
+
+	// --- Tareas de fondo ---
+
+	/** Recordatorios que ya tocan: avisa a la persona en el canal donde lo pidió. */
+	async fireReminders(port: ChatPort): Promise<void> {
+		const ctx = this.ctx;
+		for (const reminder of await ctx.repo.takeDueReminders(nowMs(ctx))) {
+			try {
+				await sendAsBot(
+					ctx,
+					port,
+					{
+						channelId: reminder.channelId,
+						channelName: reminder.channelName ?? "canal",
+						isDM: false,
+					},
+					`te recuerdo: ${reminder.text}`,
+					undefined,
+					reminder.userId,
+				);
+			} catch (error) {
+				ctx.logger.error({ error, reminder: reminder.id }, "pingou reminder failed");
+			}
+		}
+	}
+
+	/**
+	 * Posts del foro sin respuesta: pasados AI_FORUM_REPLY_MIN minutos sin que
+	 * nadie conteste, lee el post entero y responde solo si puede ayudar.
+	 */
+	async checkForums(port: ChatPort): Promise<void> {
+		const ctx = this.ctx;
+		const minutes = ctx.settings.forumReplyMin;
+		if (!minutes || !port.canReadAll) return;
+		if (isAway(ctx.clock.now(), ctx.settings.timeZone, ctx.settings.awayBreaks)) return;
+		if ((await ctx.llm.budgetUsed()) >= 0.8) return;
+		const now = nowMs(ctx);
+		for (const post of await ctx.repo.forumPostsToCheck(now)) {
+			const messages = await ctx.repo.channelMessages(post.channelId);
+			const first = messages[0];
+			if (!first) continue;
+			const age = now - first.createdAt;
+			if (age < minutes * 60_000) continue;
+			const owner = post.ownerId ?? first.authorId;
+			await ctx.repo.updateChannel(post.channelId, { forumChecked: true });
+			// Viejo, ya contestado o ya habló: no hace falta
+			if (age > 24 * 3_600_000 || messages.some((r) => r.isBot || r.authorId !== owner)) continue;
+			await this.exclusive(post.channelId, () =>
+				this.answerForumPost(port, post, messages, Math.round(age / 60_000)),
+			);
+		}
+	}
+
+	private async answerForumPost(
+		port: ChatPort,
+		post: ChannelRow,
+		messages: MessageRow[],
+		minutes: number,
+	): Promise<void> {
+		const ctx = this.ctx;
+		const result = await runAgent(ctx, {
+			port,
+			channelId: post.channelId,
+			channelName: post.name ?? "post",
+			isDM: false,
+			situation: `Es un post del foro que nadie contestó en ${minutes} minutos. Léelo entero (la pregunta está en el primer mensaje). Si puedes ayudar de verdad, contesta directo a lo que pregunta; si no sabes o no te toca, quédate callado.`,
+			hard: messages.some((r) => looksHard(r.content)),
+			images: this.images,
+			files: this.files,
+		});
+		await recordIntervention(ctx, {
+			channelId: post.channelId,
+			trigger: "espontaneo",
+			style: "foro",
+			score: 0,
+			threshold: 0,
+			explored: false,
+			snippet: snippetOf(messages, ctx.settings.botName),
+			action: result.action,
+			model: result.model,
+			botMessageIds: result.sentIds,
+			targetMessageId: result.reactedTo,
+		});
+		if (result.action !== "silence") {
+			await ctx.repo.updateChannel(post.channelId, { lastSpokeAt: nowMs(ctx) });
+		}
+	}
+
+	/** Borra lo que pasó la retención (mensajes, reacciones y trozos de charla). */
+	async applyRetention(): Promise<number> {
+		const before = nowMs(this.ctx) - this.ctx.settings.retentionDays * 86_400_000;
+		return this.ctx.repo.deleteOlderThan(before);
+	}
+
+	/** Una vuelta de las tareas de fondo. Público para pruebas. */
+	async sweep(): Promise<void> {
+		const port = this.port;
+		if (!port) return;
+		try {
+			await this.fireReminders(port);
+			await this.checkForums(port);
+			await measureDue(this.ctx);
+			await maybeReflect(this.ctx);
+		} catch (error) {
+			this.ctx.logger.error({ error }, "pingou background task failed");
+		}
+	}
+
+	// --- Comandos ---
+
+	async status(channelId: string): Promise<string> {
+		const ctx = this.ctx;
+		const tz = ctx.settings.timeZone;
+		const c = await getChannel(ctx, channelId);
+		const now = nowMs(ctx);
+		const lines: string[] = [];
+		const muted =
+			c.mutedUntil > now
+				? ` · callado hasta las ${new Date(c.mutedUntil).toLocaleTimeString("es", { timeZone: tz, hour: "2-digit", minute: "2-digit" })}`
+				: "";
+		lines.push(
+			`**#${c.name ?? "este canal"}** · nivel ${levelOf(c)} · se mete con puntaje ${c.threshold}/10 o más · espera ${c.cooldownMin} min entre intervenciones · máximo ${c.maxPerHour} por hora${c.excluded ? " · excluido (no se mete solo)" : ""}${muted}`,
+		);
+		const measured = await ctx.repo.measuredSummary(channelId);
+		if (measured.n) {
+			lines.push(`Intervenciones medidas aquí: ${measured.n}, promedio ${measured.avg.toFixed(1)}`);
+			const stats = (await styleStats(ctx, channelId))
+				.map(
+					(s) =>
+						`${s.style} ${s.n ? `${s.avg >= 0 ? "+" : ""}${s.avg.toFixed(1)} (${s.n})` : "sin probar"}`,
+				)
+				.join(" · ");
+			lines.push(`Estilos cuando se mete solo: ${stats}`);
+		} else {
+			lines.push("Todavía no midió ninguna intervención en este canal.");
+		}
+		const lessons = (await ctx.repo.activeLessons()).filter(
+			(l) => l.scope !== "channel" || l.targetId === channelId,
+		);
+		lines.push(
+			lessons.length
+				? `Lecciones:\n${lessons.map((l) => `- ${l.targetName ? `(${l.targetName}) ` : ""}${l.text}`).join("\n")}`
+				: "Lecciones: todavía ninguna (reflexiona cada pocas intervenciones medidas).",
+		);
+		const self = await ctx.repo.notesOfKind("self");
+		if (self.length)
+			lines.push(`Notas sobre sí mismo:\n${self.map((n) => `- ${n.text}`).join("\n")}`);
+		const events = await ctx.repo.recentEvents(channelId, 5);
+		if (events.length) lines.push(`Últimos cambios:\n${events.map((e) => `- ${e}`).join("\n")}`);
+		const away = isAway(ctx.clock.now(), tz, ctx.settings.awayBreaks);
+		if (ctx.settings.awayBreaks) {
+			lines.push(
+				`Ratos de ausente hoy: ${describeBreaks(ctx.clock.now(), tz)}${away ? " (ahora está ausente)" : ""}`,
+			);
+		}
+		const calls = await ctx.llm.callsToday();
+		lines.push(
+			`-# ${calls} llamadas hoy (${Math.round((await ctx.llm.budgetUsed()) * 100)}% del límite diario)`,
+		);
+		return lines.join("\n");
+	}
+
+	async forget(scope: "canal" | "todo" | "yo", channelId: string, userId: string): Promise<string> {
+		const ctx = this.ctx;
+		if (scope === "yo") {
+			const n = await ctx.repo.deleteUserNotes(userId);
+			return n
+				? `Listo, borré ${n} cosa(s) que recordaba de ti.`
+				: "No tenía nada guardado sobre ti.";
+		}
+		const level = CONFIG.AI.LEVELS[CONFIG.AI.DEFAULT_LEVEL];
+		const reset = {
+			level: CONFIG.AI.DEFAULT_LEVEL,
+			threshold: level.threshold,
+			cooldownMin: level.cooldownMin,
+			maxPerHour: level.maxPerHour,
+		};
+		if (scope === "canal") {
+			await ctx.repo.forgetChannel(channelId);
+			await getChannel(ctx, channelId);
+			await ctx.repo.updateChannel(channelId, reset);
+			return "Olvidé lo que aprendí en este canal y volví a los valores por defecto.";
+		}
+		await ctx.repo.forgetLearning();
+		await ctx.repo.resetAllChannels(reset);
+		return "Olvidé todo lo que aprendí. Las notas sobre la gente y los datos del server siguen.";
+	}
+
+	async mute(channelId: string, minutes: number): Promise<string> {
+		const ctx = this.ctx;
+		const channel = await getChannel(ctx, channelId);
+		await ctx.repo.updateChannel(channelId, { mutedUntil: nowMs(ctx) + minutes * 60_000 });
+		await ctx.repo.markLastMuted(channelId);
+		this.clearSilence(channelId);
+		await logEvent(ctx, channelId, `lo mandaron a callar ${minutes} min en #${channel.name}`);
+		return `ok, me callo ${minutes} min`;
+	}
+
+	async setLevel(channelId: string, level: Level): Promise<string> {
+		const l = CONFIG.AI.LEVELS[level];
+		await getChannel(this.ctx, channelId);
+		await this.ctx.repo.updateChannel(channelId, {
+			level,
+			threshold: l.threshold,
+			cooldownMin: l.cooldownMin,
+			maxPerHour: l.maxPerHour,
+		});
+		return `Nivel ${level}: se mete con puntaje ${l.threshold}/10, espera ${l.cooldownMin} min y como mucho ${l.maxPerHour} vez/veces por hora. Desde aquí lo sigue ajustando solo.`;
+	}
+
+	async describe(channelId: string, description: string): Promise<string> {
+		await getChannel(this.ctx, channelId);
+		await this.ctx.repo.updateChannel(channelId, { description });
+		return `Anotado: este canal es para "${description}".`;
+	}
+
+	async exclude(channelId: string, excluded: boolean): Promise<string> {
+		await getChannel(this.ctx, channelId);
+		await this.ctx.repo.updateChannel(channelId, { excluded });
+		return excluded
+			? "No me meto solo en este canal (sigo respondiendo si me hablan)."
+			: "Vuelvo a meterme en este canal cuando valga la pena.";
+	}
+
+	async ignoreUser(userId: string, ignored: boolean): Promise<string> {
+		await setIgnored(this.ctx, userId, ignored);
+		return ignored
+			? "Listo: no me meto en tus charlas y borré lo que recordaba de ti. Si me hablas, te respondo igual."
+			: "Ok, vuelvo a participar en tus charlas como con los demás.";
+	}
+
+	async addFact(text: string): Promise<string> {
+		await addNote(this.ctx, "server", text);
+		return "Dato guardado. Lo tengo en cuenta siempre.";
+	}
+
+	reflect(): Promise<string> {
+		return reflect(this.ctx);
+	}
+}

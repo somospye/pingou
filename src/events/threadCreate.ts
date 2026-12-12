@@ -3,7 +3,7 @@ import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
 import { forumThreadCard } from "@/discord/cards";
-import { forumAiRow } from "@/discord/components";
+import { classifyPost } from "@/utils/postQuality";
 
 const processed = new Set<string>();
 
@@ -22,11 +22,7 @@ export default createEvent({
 
 		const ownerId = thread.ownerId ?? "0";
 		const starter = await client.messages.fetch(thread.id, thread.id).catch(() => null);
-		const quality = await getRuntime().postQuality.classify({
-			title: thread.name,
-			body: starter?.content ?? "",
-		});
-		const isVague = quality === "vague";
+		const isVague = classifyPost({ title: thread.name, body: starter?.content ?? "" }) === "vague";
 		const lines = [
 			`## ¡Hola, <@${ownerId}>!`,
 			"Alguien de la comunidad te va a ayudar pronto.",
@@ -52,10 +48,6 @@ export default createEvent({
 				allowed_mentions: { parse: [] },
 			})
 			.catch((error) => getRuntime().logger.error({ error }, "failed to send forum welcome"));
-
-		await client.messages
-			.write(thread.id, { components: [forumAiRow()] })
-			.catch((error) => getRuntime().logger.error({ error }, "failed to send forum AI button"));
 
 		if (!CONFIG.CHANNELS.CHAT_PROGRAMADORES) return;
 		await getRuntime()

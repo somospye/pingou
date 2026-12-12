@@ -4,10 +4,8 @@ import { parseEnv } from "@/config/env";
 import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
-import { handleAiMention } from "@/events/messageCreate/aiMention";
 import { CooldownRepository } from "@/repositories/cooldownRepository";
 import { SchedulerRepository } from "@/repositories/schedulerRepository";
-import { FakeClient } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
 import { FakeDiscord } from "../helpers/fakes";
 
@@ -71,45 +69,10 @@ describe("additional service coverage", () => {
 		expect(await runtime.services.moderation.getUserWarns("target2", "guild2")).toEqual([]);
 	});
 
-	test("memory recent sources, summary and cleanup", async () => {
-		await runtime.memory.saveRecentSources("memory-user", [
-			{ url: "https://a.dev", content: "texto" },
-		]);
-		expect((await runtime.memory.getRecentSources("memory-user"))[0]?.url).toBe("https://a.dev");
-		await runtime.memory.cleanup();
-	});
-
 	test("invite cache removal and empty init", async () => {
 		await runtime.services.invites.initGuild("empty-guild");
 		runtime.services.invites.cacheRemove("nope", "empty-guild");
 		expect(true).toBe(true);
-	});
-
-	test("aiMention handles text attachments", async () => {
-		const client = new FakeClient();
-		let replied = false;
-		const message = {
-			channelId: "c",
-			guildId: "g",
-			content: "analiza este archivo",
-			attachments: [
-				{
-					url: "data:text/plain,hola",
-					filename: "a.txt",
-					contentType: "text/plain",
-					size: 4,
-				},
-			],
-			author: { id: "attach-user", username: "attach" },
-			member: { displayName: "attach" },
-			mentions: { users: [{ id: "bot" }] },
-			reply: async () => {
-				replied = true;
-			},
-			referencedMessage: null,
-		};
-		expect(await handleAiMention(message as never, client.asClient())).toBe(true);
-		expect(replied).toBe(true);
 	});
 
 	test("moderation limit denies helpers after usage", async () => {

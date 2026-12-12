@@ -5,7 +5,6 @@ import { FakeClock } from "@/core/clock";
 import { createRuntime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
 import { handleAdGuard } from "@/events/messageCreate/adGuard";
-import { handleAiMention } from "@/events/messageCreate/aiMention";
 import { handleMemes } from "@/events/messageCreate/memes";
 import { handlePepedown } from "@/events/messageReactionAdd/pepedown";
 import { AuthMiddleware } from "@/middlewares/allowedRoles";
@@ -210,36 +209,5 @@ describe("reaction and message helpers", () => {
 			client as never,
 		);
 		expect(reactions.length).toBe(CONFIG.MEMES_REACTIONS.length);
-	});
-
-	test("aiMention replies to empty mentions", async () => {
-		const database = await createTestDatabase();
-		const runtime = createRuntime({
-			env: parseEnv({ NODE_ENV: "test", BOT_TOKEN: "t", POSTGRES_URL: "postgres://t" }),
-			database,
-			discord: new FakeDiscord(),
-			clock: new FakeClock(),
-			logger: silentLogger,
-		});
-		setRuntime(runtime);
-		let reply = "";
-		const message = {
-			channelId: "c",
-			guildId: "g",
-			content: "",
-			attachments: [],
-			author: { id: "u", username: "u" },
-			member: { displayName: "u" },
-			mentions: { users: [{ id: "bot" }] },
-			reply: async (payload: { content: string }) => {
-				reply = payload.content;
-			},
-			referencedMessage: null,
-		};
-		const client = { me: { id: "bot" }, messages: { list: async () => [] } };
-		expect(await handleAiMention(message as never, client as never)).toBe(true);
-		expect(reply).toContain("¿En qué te ayudo?");
-		resetRuntime();
-		await database.close();
 	});
 });

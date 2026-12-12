@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import DelInvitesCommand from "@/commands/invites/delinvites";
 import AddRepCommand from "@/commands/reputation/addRep";
-import AiForgetButton from "@/components/aiForgetButton";
 import BumpRoleButton from "@/components/bumpRoleButton";
 import ReportModal from "@/components/reportModal";
 import ThreadCloseButton from "@/components/threadCloseButton";
@@ -13,7 +12,6 @@ import { silentLogger } from "@/core/logger";
 import { CUSTOM_IDS } from "@/discord/customIds";
 import guildMemberAdd from "@/events/guildMemberAdd";
 import { handleAdGuard } from "@/events/messageCreate/adGuard";
-import { handleAiMention } from "@/events/messageCreate/aiMention";
 import messageDelete from "@/events/messageDelete";
 import { handlePepedown } from "@/events/messageReactionAdd/pepedown";
 import { commandContext, componentContext, FakeClient } from "../helpers/context";
@@ -112,30 +110,6 @@ describe("handler branches", () => {
 		expect(
 			client.calls.messages.some((entry) => (entry as { kind?: string }).kind === "send"),
 		).toBe(true);
-	});
-
-	test("aiMention answers with the unconfigured provider and forget cancel works", async () => {
-		const client = new FakeClient();
-		let reply = "";
-		const message = {
-			channelId: "c",
-			guildId: "g",
-			content: "hola pingou, cómo estás",
-			attachments: [],
-			author: { id: "fresh-user", username: "fresh" },
-			member: { displayName: "fresh" },
-			mentions: { users: [{ id: "bot" }] },
-			reply: async (payload: { content: string }) => {
-				reply = payload.content;
-			},
-			referencedMessage: null,
-		};
-		expect(await handleAiMention(message as never, client.asClient())).toBe(true);
-		expect(reply.length).toBeGreaterThan(0);
-
-		const cancel = componentContext(CUSTOM_IDS.aiForgetCancel);
-		await new AiForgetButton().run(cancel.ctx);
-		expect(cancel.calls.updates.length).toBe(1);
 	});
 
 	test("bump role toggles off and reports missing permissions", async () => {

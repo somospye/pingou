@@ -25,14 +25,31 @@ export const envSchema = z.object({
 	POSTGRES_URL: z.string().min(1, "POSTGRES_URL is required"),
 	PUBLIC_KEY: z.string().optional(),
 	PORT: z.coerce.number().int().positive().default(4444),
+	// IA de Pingou: GLM por OpenRouter, solo con proveedores sin retención (ZDR)
 	AI_API_KEY: z.string().optional(),
-	AI_BASE_URL: z.string().url().default("https://integrate.api.nvidia.com/v1"),
-	AI_MODEL_FAST: csv,
-	AI_MODEL_COMPLEX: csv,
-	AI_MODEL_VISION: csv,
+	AI_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
+	AI_MODEL: z.string().min(1).default("z-ai/glm-5.3-flash"),
+	/** Proveedores de OpenRouter para texto, en orden. Sin respaldo fuera de esta lista. */
+	AI_TEXT_PROVIDERS: csv.transform((value) => (value?.length ? value : ["relace"])),
+	/** Proveedores para los turnos con imágenes. */
+	AI_VISION_PROVIDERS: csv.transform((value) => (value?.length ? value : ["wafer"])),
+	AI_DAILY_CALL_LIMIT: z.coerce.number().int().positive().default(800),
+	AI_RPM: z.coerce.number().int().positive().default(30),
+	/** Minutos sin respuesta para contestar un post del foro; 0 lo apaga. */
+	AI_FORUM_REPLY_MIN: z.coerce.number().int().min(0).default(15),
+	AI_AWAY_BREAKS: boolFromEnv(true),
+	AI_TIMEZONE: z.string().min(1).default("America/Bogota"),
+	/** Días que se guardan los mensajes que lee la IA. */
+	AI_MESSAGE_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
+	/** Carpeta con datos del server que no van al repo (ejemplos de charlas). */
+	AI_DATA_DIR: z.string().min(1).default("data/pingou"),
+	AI_BOT_ALIASES: csv,
+	TAVILY_API_KEY: z.string().optional(),
+	GITHUB_TOKEN: z.string().optional(),
+	GROQ_API_KEY: z.string().optional(),
+	TENOR_API_KEY: z.string().optional(),
 	LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 	RUN_MIGRATIONS: boolFromEnv(false),
-	FEATURE_RESEARCH: boolFromEnv(true),
 	ENABLE_GUILD_MEMBERS: boolFromEnv(false),
 	ENABLE_MESSAGE_CONTENT: boolFromEnv(false),
 });

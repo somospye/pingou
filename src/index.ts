@@ -7,6 +7,7 @@ import { createDatabase } from "@/database/client";
 import { runMigrations } from "@/database/migrate";
 import { SeyfertDiscordApi } from "@/discord/api";
 import { syncAppEmojis } from "@/discord/emojis";
+import { SeyfertPingouPort } from "@/discord/pingouPort";
 import { middlewares } from "@/middlewares";
 
 async function bootstrap(): Promise<void> {
@@ -61,6 +62,9 @@ async function bootstrap(): Promise<void> {
 	runtime.services.scheduler.start();
 	// La lista de estafas solo sirve si el bot puede leer los mensajes
 	if (env.ENABLE_MESSAGE_CONTENT) runtime.services.scamDomains.start();
+	// Sin Message Content la IA solo ve menciones, respuestas a ella y DMs
+	runtime.pingou.start(new SeyfertPingouPort(client, env.ENABLE_MESSAGE_CONTENT));
+	if (!runtime.pingou.enabled) logger.warn("AI_API_KEY missing: Pingou AI is off");
 
 	const cleanup = async (): Promise<void> => {
 		const tasks = [
@@ -68,7 +72,7 @@ async function bootstrap(): Promise<void> {
 			runtime.services.moderation.cleanup(),
 			runtime.services.movePost.cleanupExpired(),
 			runtime.services.adGuard.cleanup(),
-			runtime.memory.cleanup(),
+			runtime.pingou.applyRetention(),
 		];
 		const results = await Promise.allSettled(tasks);
 		for (const result of results) {
@@ -92,6 +96,7 @@ async function bootstrap(): Promise<void> {
 		logger.info({ signal }, "shutting down");
 		clearInterval(cleanupTimer);
 		runtime.services.scheduler.stop();
+		runtime.pingou.stop();
 		await client.close().catch((error) => logger.error({ error }, "failed to close client"));
 		await database.close().catch((error) => logger.error({ error }, "failed to close database"));
 		process.exit(0);

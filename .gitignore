@@ -208,3 +208,6 @@ override.tf.json
 # Local code map (trail-code)
 graft/
 .trail/
+
+# Datos de la IA de Pingou que no van al repo (charlas reales del server)
+data/

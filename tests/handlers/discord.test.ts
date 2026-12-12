@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import BanCommand from "@/commands/moderation/ban";
 import MuteCommand from "@/commands/moderation/mute";
 import RestrictCommand from "@/commands/moderation/restrict";
-import AiForgetButton from "@/components/aiForgetButton";
 import CasePagination from "@/components/casePagination";
 import JobButtons from "@/components/jobButtons";
 import RepButtons from "@/components/repButtons";
@@ -99,21 +98,6 @@ describe("Discord handlers", () => {
 			discord.messages.some((message) => message.channelId === CONFIG.CHANNELS.JOBS_OFFERS),
 		).toBe(true);
 		expect(await runtime.repos.jobs.findPending("notif")).toBeNull();
-	});
-
-	test("aiForgetButton enforces ownership", async () => {
-		await runtime.memory.record("123456789012345678", "channel", "guild", "hola", "hola!");
-		const other = componentContext(CUSTOM_IDS.aiForgetConfirm("123456789012345678"), {
-			author: { id: "intruder", username: "intruder" },
-		});
-		await new AiForgetButton().run(other.ctx);
-		expect(JSON.stringify(other.calls.updates[0])).toContain("no es tuya");
-
-		const owner = componentContext(CUSTOM_IDS.aiForgetConfirm("123456789012345678"), {
-			author: { id: "123456789012345678", username: "123456789012345678" },
-		});
-		await new AiForgetButton().run(owner.ctx);
-		expect(await runtime.memory.getContext("123456789012345678", "channel")).toEqual([]);
 	});
 
 	test("casePagination clamps out-of-range pages", async () => {

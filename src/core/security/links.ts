@@ -5,6 +5,8 @@
  * viven en los servicios.
  */
 
+import { isIP } from "node:net";
+
 const URL_PATTERN = /https?:\/\/[^\s<>()"'`\]|]+/gi;
 // Dominios escritos sin https:// ("visita discrodl.gifts"). Solo se comparan
 // contra la lista de estafas, nunca contra las heurísticas.
@@ -274,4 +276,35 @@ const SCAM_PHRASES: ReadonlyArray<{ reason: string; pattern: RegExp }> = [
 /** Motivos de sospecha que aparecen en el texto. */
 export function scamPhrases(text: string): string[] {
 	return SCAM_PHRASES.filter((phrase) => phrase.pattern.test(text)).map((phrase) => phrase.reason);
+}
+
+const PRIVATE_V4 =
+	/^(?:0\.|10\.|127\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+
+/**
+ * Un link http(s) público: sin credenciales ni hosts internos. Se usa antes
+ * de seguir redirecciones o leer una página que pasó alguien.
+ */
+export function isSafePublicUrl(raw: string): boolean {
+	try {
+		const url = new URL(raw);
+		if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+		if (url.username || url.password) return false;
+		const hostname = url.hostname.toLowerCase();
+		if (
+			hostname === "localhost" ||
+			hostname.endsWith(".localhost") ||
+			hostname.endsWith(".local") ||
+			hostname.endsWith(".internal")
+		) {
+			return false;
+		}
+		const bare = hostname.replace(/^\[|\]$/g, "");
+		const version = isIP(bare);
+		if (version === 4) return !PRIVATE_V4.test(bare);
+		if (version === 6) return bare !== "::1" && !/^(?:fc|fd|fe80|ff|::ffff)/i.test(bare);
+		return true;
+	} catch {
+		return false;
+	}
 }

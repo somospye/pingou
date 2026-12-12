@@ -8,7 +8,6 @@ import KickCommand from "@/commands/moderation/kick";
 import ModStatsCommand from "@/commands/moderation/modstats";
 import WarnCommand from "@/commands/moderation/warn";
 import MovePostCommand from "@/commands/moverpost";
-import OlvidarCommand from "@/commands/olvidar";
 import PingCommand from "@/commands/ping";
 import ReportCommand from "@/commands/reports/reportar";
 import ReportMessageMenu from "@/commands/reports/reportMessageMenu";
@@ -142,12 +141,8 @@ describe("commands smoke", () => {
 		expect(calls.writes.length).toBe(1);
 	});
 
-	test("olvidar and ping", async () => {
+	test("ping", async () => {
 		const client = new FakeClient();
-		const olvidar = commandContext({}, { client: client.asClient() }, client);
-		await new OlvidarCommand().run(olvidar.ctx as never);
-		expect(olvidar.calls.writes.length).toBe(1);
-
 		const ping = commandContext({}, { client: client.asClient() }, client);
 		await new PingCommand().run(ping.ctx as never);
 		expect(ping.calls.writes.length).toBe(1);
