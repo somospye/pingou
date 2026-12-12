@@ -27,6 +27,23 @@ describe("migrations", () => {
 		expect(names).toContain("starboard_posts");
 	});
 
+	test("0004 removes legacy plain-text ad posts", async () => {
+		const legacy = await createTestDatabase({ migrate: false });
+		try {
+			await legacy.query(
+				`CREATE TABLE ad_posts (id serial PRIMARY KEY, user_id varchar(64) NOT NULL, channel_id varchar(64) NOT NULL, content_hash varchar(64) NOT NULL, normalized_content text NOT NULL, created_at timestamp DEFAULT now() NOT NULL)`,
+			);
+			await legacy.query(
+				`INSERT INTO ad_posts (user_id, channel_id, content_hash, normalized_content) VALUES ('1', 'c', 'h', 'vendo laptop gamer')`,
+			);
+			const result = await runMigrations(legacy.query, silentLogger);
+			expect(result.applied).toContain("0004_ad_posts_hashes");
+			expect(await legacy.query("SELECT * FROM ad_posts")).toEqual([]);
+		} finally {
+			await legacy.close();
+		}
+	});
+
 	test("is idempotent", async () => {
 		const result = await runMigrations(database.query, silentLogger);
 		expect(result.applied).toEqual([]);

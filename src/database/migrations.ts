@@ -212,4 +212,12 @@ export const MIGRATIONS: readonly Migration[] = [
 			`CREATE INDEX IF NOT EXISTS suggestions_user_idx ON suggestions (user_id, created_at)`,
 		],
 	},
+	{
+		id: "0004_ad_posts_hashes",
+		statements: [
+			// ad_posts pasó de guardar el texto normalizado a guardar hashes de las
+			// palabras. Las filas viejas tienen texto: es un caché de 7 días, se borra.
+			`DELETE FROM ad_posts`,
+		],
+	},
 ];

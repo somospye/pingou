@@ -7,7 +7,9 @@ export const adPosts = pgTable(
 		userId: varchar("user_id", { length: 64 }).notNull(),
 		channelId: varchar("channel_id", { length: 64 }).notNull(),
 		contentHash: varchar("content_hash", { length: 64 }).notNull(),
-		normalizedContent: text("normalized_content").notNull(),
+		// Hashes con clave de cada palabra de la publicación, separados por
+		// espacios; nunca el texto. La columna conserva su nombre heredado.
+		wordHashes: text("normalized_content").notNull(),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 	},
 	(table) => [

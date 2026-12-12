@@ -14,7 +14,8 @@ export interface AdPostRow {
 	userId: string;
 	channelId: string;
 	contentHash: string;
-	normalizedContent: string;
+	/** Hashes con clave de cada palabra, separados por espacios; nunca el texto. */
+	wordHashes: string;
 	createdAt: Date;
 }
 
@@ -51,7 +52,7 @@ export class CommunityRepository {
 		userId: string;
 		channelId: string;
 		contentHash: string;
-		normalizedContent: string;
+		wordHashes: string;
 	}): Promise<void> {
 		await this.db.insert(adPosts).values(data);
 	}

@@ -10,7 +10,7 @@ describe("adGuard", () => {
 
 	beforeAll(async () => {
 		database = await createTestDatabase();
-		service = new AdGuardService(new CommunityRepository(database.db), new FakeClock());
+		service = new AdGuardService(new CommunityRepository(database.db), new FakeClock(), "secreto");
 	});
 
 	afterAll(async () => {
@@ -34,6 +34,23 @@ describe("adGuard", () => {
 		expect(
 			await service.checkRepost("other", "c", "Busco desarrollador React para proyecto"),
 		).toBeNull();
+	});
+
+	test("stores keyed word hashes, never the text", async () => {
+		await service.recordPost("privacy", "c", "Vendo laptop gamer barata");
+		const [row] = await new CommunityRepository(database.db).findRecentAdPosts(
+			"privacy",
+			"c",
+			new Date(0),
+		);
+		expect(row?.wordHashes.split(" ")).toHaveLength(4);
+		for (const word of ["vendo", "laptop", "gamer", "barata"]) {
+			expect(row?.wordHashes).not.toContain(word);
+			expect(row?.contentHash).not.toContain(word);
+		}
+		// Sin la clave no se pueden reproducir los hashes
+		const other = new AdGuardService(new CommunityRepository(database.db), new FakeClock(), "otra");
+		expect(other.wordHashes("vendo")).not.toBe(service.wordHashes("vendo"));
 	});
 
 	test("similarity is symmetric and bounded", () => {

@@ -139,8 +139,7 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	const reputation = new ReputationService(repos.reputation, discord, logger);
 	const invites = new InviteService(repos.invites, discord, logger);
 	const jobs = new JobService(repos.jobs, repos.users, discord, logger);
-	const adGuard = new AdGuardService(repos.community, clock);
-	const movePost = new MovePostService(repos.community, discord, clock, logger);
+	const adGuard = new AdGuardService(repos.community, clock, env.BOT_TOKEN);	const movePost = new MovePostService(repos.community, discord, clock, logger);
 	const report = new ReportService(discord, logger);
 	const voiceRestrict = new VoiceRestrictService(scheduler, discord, logger);
 	const bump = new BumpService(repos.community, scheduler, discord, logger);
