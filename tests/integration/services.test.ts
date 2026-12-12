@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { FakeClock } from "@/core/clock";
-import { silentLogger } from "@/core/logger";
 import { CommunityRepository } from "@/repositories/communityRepository";
 import { AdGuardService } from "@/services/adGuardService";
-import { CensorService } from "@/services/censorService";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
 
 describe("adGuard", () => {
@@ -42,44 +40,5 @@ describe("adGuard", () => {
 		expect(service.jaccardSimilarity("a b c", "a b c")).toBe(1);
 		expect(service.jaccardSimilarity("a b", "c d")).toBe(0);
 		expect(service.jaccardSimilarity("", "a")).toBe(0);
-	});
-});
-
-describe("censor", () => {
-	let database: TestDatabase;
-	let service: CensorService;
-
-	beforeAll(async () => {
-		database = await createTestDatabase();
-		service = new CensorService(
-			new CommunityRepository(database.db),
-			silentLogger,
-			"./does-not-exist.json",
-		);
-		await service.init();
-		await service.addWord("malo");
-	});
-
-	afterAll(async () => {
-		await database.close();
-	});
-
-	test("censors a plain word", () => {
-		const censored = service.censor("eso es malo");
-		expect(censored).toBe("eso es m\\*\\*o");
-	});
-
-	test("censors leet and accents", () => {
-		expect(service.censor("m4l0")).toBe("m\\*\\*0");
-		expect(service.censor("MALOS")).toBe("M\\*\\*\\*S");
-	});
-
-	test("returns null when clean", () => {
-		expect(service.censor("todo bien")).toBeNull();
-	});
-
-	test("does not add duplicates", async () => {
-		expect(await service.addWord("malo")).toBe(false);
-		expect(await service.addWord("MALO")).toBe(false);
 	});
 });

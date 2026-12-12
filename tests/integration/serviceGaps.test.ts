@@ -1,7 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { CONFIG } from "@/config/constants";
 import { parseEnv } from "@/config/env";
 import { FakeClock } from "@/core/clock";
@@ -125,43 +122,6 @@ describe("service gaps", () => {
 		};
 		await expect(runtime.services.invites.initGuild("broken")).resolves.toBeUndefined();
 		expect(await runtime.services.invites.detectUsedInvite("broken")).toBeNull();
-	});
-
-	test("censor imports the legacy file when the table is empty", async () => {
-		const legacyDatabase = await createTestDatabase();
-		const { CensorService } = await import("@/services/censorService");
-		const { CommunityRepository } = await import("@/repositories/communityRepository");
-		const dir = await mkdtemp(join(tmpdir(), "pingou-censor-"));
-		const path = join(dir, "legacy.json");
-		await writeFile(path, JSON.stringify(["malo", "otro"]));
-		const service = new CensorService(
-			new CommunityRepository(legacyDatabase.db),
-			silentLogger,
-			path,
-		);
-		await service.init();
-		expect(service.list).toContain("malo");
-		expect(service.censor("eso es malo")).not.toBeNull();
-		await rm(dir, { recursive: true, force: true });
-		await legacyDatabase.close();
-	});
-
-	test("censor handles a corrupt legacy file", async () => {
-		const legacyDatabase = await createTestDatabase();
-		const { CensorService } = await import("@/services/censorService");
-		const { CommunityRepository } = await import("@/repositories/communityRepository");
-		const dir = await mkdtemp(join(tmpdir(), "pingou-censor-"));
-		const path = join(dir, "broken.json");
-		await writeFile(path, "{not json");
-		const service = new CensorService(
-			new CommunityRepository(legacyDatabase.db),
-			silentLogger,
-			path,
-		);
-		await service.init();
-		expect(service.list).toEqual([]);
-		await rm(dir, { recursive: true, force: true });
-		await legacyDatabase.close();
 	});
 
 	test("ad guard cleanup drops posts outside the window", async () => {

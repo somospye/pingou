@@ -11,7 +11,6 @@ import { CUSTOM_IDS } from "@/discord/customIds";
 import guildMemberAdd from "@/events/guildMemberAdd";
 import { handleAdGuard } from "@/events/messageCreate/adGuard";
 import { handleAiMention } from "@/events/messageCreate/aiMention";
-import { handleWordCensor } from "@/events/messageCreate/wordCensor";
 import messageDelete from "@/events/messageDelete";
 import { handleStarboard } from "@/events/messageReactionAdd/starboard";
 import threadCreate from "@/events/threadCreate";
@@ -104,53 +103,6 @@ describe("failure paths", () => {
 			client.asClient(),
 		);
 		expect(true).toBe(true);
-	});
-
-	test("wordCensor survives delete, webhook and fallback failures", async () => {
-		const censorDatabase = await createTestDatabase();
-		const censorRuntime = createRuntime({
-			env: parseEnv({
-				NODE_ENV: "test",
-				BOT_TOKEN: "t",
-				POSTGRES_URL: "postgres://t",
-				FEATURE_CENSOR: "true",
-			}),
-			database: censorDatabase,
-			discord: new FakeDiscord(),
-			clock: new FakeClock(),
-			logger: silentLogger,
-		});
-		setRuntime(censorRuntime);
-		await censorRuntime.repos.community.addCensorWord("malo");
-		await censorRuntime.services.censor.init();
-		const client = {
-			channels: { fetch: async () => ({ id: "c3", isThread: () => false }) },
-			webhooks: {
-				listFromChannel: async () => [],
-				create: async () => {
-					throw new Error("no webhook");
-				},
-				writeMessage: async () => {},
-			},
-			messages: {
-				write: async () => {
-					throw new Error("no send");
-				},
-			},
-		};
-		const message = {
-			channelId: "c3",
-			content: "eso es malo",
-			author: { username: "user", avatarURL: () => undefined },
-			member: { displayName: "user", avatarURL: () => undefined },
-			delete: async () => {
-				throw new Error("no delete");
-			},
-		};
-		expect(await handleWordCensor(message as never, client as never)).toBe(true);
-		resetRuntime();
-		setRuntime(runtime);
-		await censorDatabase.close();
 	});
 
 	test("adGuard survives delete and notice failures", async () => {

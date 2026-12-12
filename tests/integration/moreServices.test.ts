@@ -5,7 +5,6 @@ import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
 import { handleAiMention } from "@/events/messageCreate/aiMention";
-import { handleWordCensor } from "@/events/messageCreate/wordCensor";
 import { CooldownRepository } from "@/repositories/cooldownRepository";
 import { SchedulerRepository } from "@/repositories/schedulerRepository";
 import { FakeClient } from "../helpers/context";
@@ -84,54 +83,6 @@ describe("additional service coverage", () => {
 		await runtime.services.invites.initGuild("empty-guild");
 		runtime.services.invites.cacheRemove("nope", "empty-guild");
 		expect(true).toBe(true);
-	});
-
-	test("wordCensor falls back to a plain message when the webhook fails", async () => {
-		const censorDatabase = await createTestDatabase();
-		const censorRuntime = createRuntime({
-			env: parseEnv({
-				NODE_ENV: "test",
-				BOT_TOKEN: "t",
-				POSTGRES_URL: "postgres://t",
-				FEATURE_CENSOR: "true",
-			}),
-			database: censorDatabase,
-			discord: new FakeDiscord(),
-			clock: new FakeClock(),
-			logger: silentLogger,
-		});
-		setRuntime(censorRuntime);
-		await censorRuntime.repos.community.addCensorWord("malo");
-		await censorRuntime.services.censor.init();
-		const sent: unknown[] = [];
-		const client = {
-			channels: { fetch: async () => ({ id: "c2", isThread: () => false }) },
-			webhooks: {
-				listFromChannel: async () => [],
-				create: async () => {
-					throw new Error("no webhooks");
-				},
-				writeMessage: async () => {},
-			},
-			messages: {
-				write: async (...args: unknown[]) => {
-					sent.push(args);
-					return { id: "fallback", channelId: "c" };
-				},
-			},
-		};
-		const message = {
-			channelId: "c2",
-			content: "eso es malo",
-			author: { username: "user", avatarURL: () => undefined },
-			member: { displayName: "user", avatarURL: () => undefined },
-			delete: async () => {},
-		};
-		expect(await handleWordCensor(message as never, client as never)).toBe(true);
-		expect(sent).toHaveLength(1);
-		resetRuntime();
-		setRuntime(runtime);
-		await censorDatabase.close();
 	});
 
 	test("aiMention handles text attachments", async () => {

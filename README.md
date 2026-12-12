@@ -83,7 +83,6 @@ bun run dev
 | `AI_MODEL_FAST/COMPLEX/VISION` | Listas separadas por coma; sobreescriben `CONFIG.AI.MODELS`. |
 | `RUN_MIGRATIONS` | Aplica migraciones al arrancar (`true` en Docker). |
 | `FEATURE_RESEARCH` | Activa la investigación web. |
-| `FEATURE_CENSOR` | Activa el censurador de palabras. |
 | `ENABLE_GUILD_MEMBERS` | Añade el intent privilegiado `GuildMembers`. |
 | `ENABLE_MESSAGE_CONTENT` | Añade el intent privilegiado `MessageContent`. |
 

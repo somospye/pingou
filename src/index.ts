@@ -37,7 +37,6 @@ async function bootstrap(): Promise<void> {
 	});
 	setRuntime(runtime);
 
-	await runtime.services.censor.init();
 	await client.start();
 	await syncAppEmojis(
 		{

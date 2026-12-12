@@ -3,7 +3,6 @@ import type { AppDatabase } from "@/database/client";
 import {
 	adPosts,
 	bumps,
-	censorWords,
 	deletedForumPosts,
 	pendingPostMoves,
 	starboardPosts,
@@ -161,30 +160,6 @@ export class CommunityRepository {
 		title: string;
 	}): Promise<void> {
 		await this.db.insert(deletedForumPosts).values(data);
-	}
-
-	// -- censor --------------------------------------------------------------
-
-	async listCensorWords(): Promise<string[]> {
-		const rows = await this.db.select({ word: censorWords.word }).from(censorWords);
-		return rows.map((row) => row.word);
-	}
-
-	async addCensorWord(word: string): Promise<boolean> {
-		const [row] = await this.db
-			.insert(censorWords)
-			.values({ word })
-			.onConflictDoNothing()
-			.returning({ word: censorWords.word });
-		return Boolean(row);
-	}
-
-	async importCensorWords(words: readonly string[]): Promise<void> {
-		if (words.length === 0) return;
-		await this.db
-			.insert(censorWords)
-			.values(words.map((word) => ({ word })))
-			.onConflictDoNothing();
 	}
 
 	// -- starboard -----------------------------------------------------------

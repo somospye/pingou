@@ -19,7 +19,6 @@ import { AiService } from "@/services/ai/aiService";
 import { AiMemoryService } from "@/services/ai/memoryService";
 import { AiSdkProvider, type ModelConfig } from "@/services/ai/provider";
 import { BumpService } from "@/services/bumpService";
-import { CensorService } from "@/services/censorService";
 import { InviteService } from "@/services/inviteService";
 import { JobService } from "@/services/jobService";
 import { ModerationService } from "@/services/moderationService";
@@ -52,7 +51,6 @@ export interface Services {
 	invites: InviteService;
 	jobs: JobService;
 	adGuard: AdGuardService;
-	censor: CensorService;
 	scheduler: SchedulerService;
 	movePost: MovePostService;
 	report: ReportService;
@@ -134,7 +132,6 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	const invites = new InviteService(repos.invites, discord, logger);
 	const jobs = new JobService(repos.jobs, repos.users, discord, logger);
 	const adGuard = new AdGuardService(repos.community, clock);
-	const censor = new CensorService(repos.community, logger, env.CENSOR_WORDS_PATH);
 	const movePost = new MovePostService(repos.community, discord, clock, logger);
 	const report = new ReportService(discord, logger);
 	const voiceRestrict = new VoiceRestrictService(scheduler, discord, logger);
@@ -155,7 +152,6 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 			invites,
 			jobs,
 			adGuard,
-			censor,
 			scheduler,
 			movePost,
 			report,
