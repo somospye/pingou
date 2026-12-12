@@ -120,13 +120,18 @@ export function status(kind: keyof typeof STATUS, title: string, detail?: string
 	const { color, icon } = STATUS[kind];
 	return {
 		components: [
-			new Container()
-				.setColor(color)
-				.addComponents(
-					new TextDisplay().setContent(
-						join([`**${emoji(icon)} ${title}**`, detail && `-# ${detail}`]),
-					),
+			new Container().setColor(color).addComponents(
+				new TextDisplay().setContent(
+					join([
+						`**${emoji(icon)} ${title}**`,
+						detail
+							?.split("\n")
+							.filter((line) => line.trim())
+							.map((line) => `-# ${line}`)
+							.join("\n"),
+					]),
 				),
+			),
 		],
 		flags: MessageFlags.IsComponentsV2,
 	};
@@ -864,18 +869,32 @@ export function repLogCard(data: {
 	receiverName: string;
 	points: number;
 	newRoles: string[];
+	/** Puntos dados (negativo si se quitaron). Por defecto 1. */
+	amount?: number;
+	reason?: string;
 }): Card {
+	const amount = data.amount ?? 1;
+	const removed = amount < 0;
+	const count = Math.abs(amount);
+	const plural = count === 1 ? "" : "s";
 	return card({
-		color: COLORS.green,
-		icon: "repup",
-		title: "Punto de reputación otorgado",
+		color: removed ? COLORS.red : COLORS.green,
+		icon: removed ? "repdown" : "repup",
+		title: `${count} punto${plural} de reputación ${removed ? "quitado" : "otorgado"}${plural}`,
 		body: [
-			field("Ayudante", `<@${data.receiverId}> (${data.receiverName})`),
+			field(
+				removed ? "Usuario" : data.reason === "reto" ? "Participante" : "Ayudante",
+				`<@${data.receiverId}> (${data.receiverName})`,
+			),
 			field("Total", `**${data.points}**`),
 			data.newRoles.length > 0 &&
 				field("Nuevo rango", data.newRoles.map((role) => `<@&${role}>`).join(", ")),
+			data.reason === "reto" && field("Motivo", "reto"),
 		],
-		footer: [`Otorgado por ${data.giverName} (<@${data.giverId}>)`, timestamp()],
+		footer: [
+			`${removed ? "Quitado" : "Otorgado"} por ${data.giverName} (<@${data.giverId}>)`,
+			timestamp(),
+		],
 	});
 }
 

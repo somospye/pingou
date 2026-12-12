@@ -27,6 +27,7 @@ export const CONFIG = {
 		NOVATO: "780597611496865792",
 		PEPEDOWN: "1302062476266967201",
 		BUMP: "1501756330669510857",
+		CHALLENGE_CREATOR: "1399767438350090260",
 	},
 	RESTRICTIONS: {
 		VOZ: "1307455233814823014",
@@ -49,6 +50,7 @@ export const CONFIG = {
 		REP_LOG: "932871373280395314",
 		CHAT_PROGRAMADORES: "807385882868580392",
 		MEMES: "783188322087993346",
+		CHALLENGES: "1550556400990822491",
 	},
 	MEMES_REACTIONS: ["796227219591921704", "♻️", "💤"] as string[],
 	CATEGORIES: {
@@ -68,6 +70,23 @@ export const CONFIG = {
 		SIMILARITY_THRESHOLD: 0.85,
 	},
 	REPUTATION_FOR_PRIORITY: 5,
+	// /add-rep de los creadores de retos: solo en publicaciones que abrieron en
+	// el foro CHANNELS.CHALLENGES. Los admins no tienen estos límites.
+	CHALLENGES: {
+		MAX_POINTS: 10,
+		MAX_USES_PER_POST: 5,
+	},
+	// Topes de rep en las últimas 24 horas. Los admins no tienen topes y su rep
+	// (motivo "admin") no cuenta para el de nadie.
+	REP_LIMITS: {
+		// Máximo por comando, para que un número enorme no rompa la columna integer
+		ADMIN_MAX_POINTS: 1000,
+		// Lo que una persona puede recibir de quienes no son admins
+		RECEIVER_PER_DAY: 25,
+		// Lo que un moderador o helper puede dar en total y a la misma persona
+		STAFF_PER_DAY: 20,
+		STAFF_PER_RECEIVER_PER_DAY: 5,
+	},
 	ROLE_LIMITS: {
 		helper: { warn: -1, mute: 5, kick: 1, ban: 1, restrict: 1 },
 		mod: { warn: -1, mute: 10, kick: 5, ban: 2, restrict: 2 },

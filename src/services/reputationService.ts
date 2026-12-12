@@ -2,7 +2,10 @@ import { CONFIG } from "@/config";
 import type { Logger } from "@/core/logger";
 import type { DiscordApi, MemberInfo } from "@/core/ports";
 import { repLogCard, repRoleDownCard, repRoleUpCard } from "@/discord/cards";
-import type { ReputationRepository } from "@/repositories/reputationRepository";
+import type {
+	AddReputationOptions,
+	ReputationRepository,
+} from "@/repositories/reputationRepository";
 
 export interface RepChangeResult {
 	points: number;
@@ -18,6 +21,9 @@ export interface RepLogData {
 	receiverName: string;
 	points: number;
 	newRoles: string[];
+	/** Puntos dados (negativo si se quitaron). Por defecto 1. */
+	amount?: number;
+	reason?: string;
 }
 
 type Tier = { minPoints: number; roleId: string };
@@ -45,9 +51,10 @@ export class ReputationService {
 		giverId: string,
 		amount = 1,
 		reason = "ayuda",
+		options: AddReputationOptions = {},
 	): Promise<RepChangeResult> {
 		const prevPoints = await this.repo.getReputation(receiverId);
-		const points = await this.repo.addReputation(receiverId, giverId, amount, reason);
+		const points = await this.repo.addReputation(receiverId, giverId, amount, reason, options);
 		return this.syncRoles(guildId, receiverId, points, prevPoints);
 	}
 

@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, gt, sql } from "drizzle-orm";
 import type { AppDatabase } from "@/database/client";
 import { users } from "@/database/schema/core";
 
@@ -72,6 +72,7 @@ export class UsersRepository {
 		return this.db
 			.select({ userId: users.userId, rep: users.rep })
 			.from(users)
+			.where(gt(users.rep, 0))
 			.orderBy(desc(users.rep))
 			.limit(limit);
 	}

@@ -18,7 +18,7 @@ const options = {
 		description: "Cantidad de puntos a quitar (por defecto 1)",
 		required: false,
 		min_value: 1,
-		max_value: 100,
+		max_value: CONFIG.REP_LIMITS.ADMIN_MAX_POINTS,
 	}),
 };
 
@@ -37,7 +37,7 @@ export default class RemoveRepCommand extends Command {
 		const guildId = ctx.guildId;
 		if (!guildId || !ctx.member) return;
 		if (usuario.bot) {
-			return ctx.write({ ...ephemeral(errorCard("Error", "No podés quitarle rep a un bot.")) });
+			return ctx.write({ ...ephemeral(errorCard("Error", "No puedes quitarle rep a un bot.")) });
 		}
 
 		const isAdmin = ctx.member.roles.keys.includes(CONFIG.ROLES.ADMIN);
@@ -82,6 +82,7 @@ export default class RemoveRepCommand extends Command {
 			receiverName: usuario.username,
 			points,
 			newRoles: [],
+			amount: -amount,
 		});
 
 		const singular = amount === 1;
