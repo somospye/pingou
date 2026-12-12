@@ -15,7 +15,7 @@
 
 ---
 
-**Pingou** es el Asistente de [Programadores y Estudiantes](https://discord.gg/programacion). Este bot se encarga de múltiples tareas para mejorar la experiencia de los usuarios: moderación, reputación, invitaciones, ofertas de empleo, sugerencias y una IA con guardrails.
+**Pingou** es el Asistente de [Programadores y Estudiantes](https://discord.gg/programacion). Este bot se encarga de múltiples tareas para mejorar la experiencia de los usuarios: moderación, reputación, invitaciones, ofertas de empleo, sugerencias y una IA con personalidad propia que lee el canal, usa herramientas y aprende de cómo le va.
 
 ## Stack
 
@@ -23,8 +23,8 @@
 - **Seyfert 6** para la API de Discord (comandos, eventos, componentes).
 - **TypeScript 7** en modo estricto.
 - **PostgreSQL 18** + **Drizzle ORM**.
-- **Zod 4** para validar entorno y planes de la IA.
-- **Vercel AI SDK 7** (`ai` + `@ai-sdk/openai-compatible`) contra NVIDIA NIM.
+- **Zod 4** para validar el entorno.
+- **GLM 5.3 Flash** por **OpenRouter** (API compatible con OpenAI, sin SDK), solo con proveedores de retención cero (ZDR).
 - **Pino 10** para logs estructurados.
 - **Biome 2** para lint y formato.
 - **Bun test** + **PGlite** para tests rápidos sin Docker.
@@ -37,19 +37,19 @@ src/
   core/          clock, logger, IDs, errores, seguridad, contenedor
   database/      cliente Drizzle, esquema y migraciones idempotentes
   repositories/  acceso a datos (reciben la DB, sin singletons globales)
-  services/      reglas de negocio y orquestación
+  services/      reglas de negocio y orquestación (pingou/: la IA)
   discord/       embeds, componentes, custom IDs, adaptadores
   commands/      adaptadores finos de slash/context menu
   events/        handlers de gateway
   components/    botones y modales
   middlewares/   auth y cooldown
-  utils/         duración, fechas, texto, adjuntos, sistema
+  utils/         duración, fechas, texto, sistema
 tests/
   unit/ integration/ handlers/ architecture/
 ```
 
 La composición está en `createRuntime()` (`src/core/container.ts`): construye DB, repositorios,
-servicios, provider de IA y scheduler. Los handlers de Discord leen ese runtime; los tests lo
+servicios, la IA (`runtime.pingou`) y scheduler. Los handlers de Discord leen ese runtime; los tests lo
 reemplazan con fakes y una base PGlite.
 
 ## Requisitos
@@ -62,7 +62,7 @@ reemplazan con fakes y una base PGlite.
 
 ```bash
 cp .env.template .env
-# completá BOT_TOKEN, POSTGRES_URL y AI_API_KEY
+# completá BOT_TOKEN, POSTGRES_URL y AI_API_KEY (clave de OpenRouter)
 
 docker compose up -d          # PostgreSQL 18
 bun install
@@ -78,11 +78,19 @@ bun run dev
 | `POSTGRES_URL` | Cadena de conexión (obligatorio). |
 | `PUBLIC_KEY` | Clave pública para el servidor HTTP de Seyfert. |
 | `PORT` | Puerto HTTP (default 4444). |
-| `AI_API_KEY` | Clave de NVIDIA NIM. Sin ella la IA responde "no configurada". |
-| `AI_BASE_URL` | Base URL compatible con OpenAI. |
-| `AI_MODEL_FAST/COMPLEX/VISION` | Listas separadas por coma; sobreescriben `CONFIG.AI.MODELS`. |
+| `AI_API_KEY` | Clave de OpenRouter. Sin ella la IA queda apagada (el resto del bot funciona igual). |
+| `AI_BASE_URL` | Default `https://openrouter.ai/api/v1`. |
+| `AI_MODEL` | Default `z-ai/glm-5.3-flash`. |
+| `AI_TEXT_PROVIDERS` / `AI_VISION_PROVIDERS` | Proveedores de OpenRouter, en orden (default `relace` / `wafer`). Nunca usa otros. |
+| `AI_DAILY_CALL_LIMIT` / `AI_RPM` | Tope de llamadas al día (default 800; al 80% deja de meterse solo) y por minuto (30). |
+| `AI_FORUM_REPLY_MIN` | Minutos sin respuesta para contestar un post del foro (default 15, `0` lo apaga). |
+| `AI_AWAY_BREAKS` | Ratos de ausente durante el día (default `true`). |
+| `AI_TIMEZONE` | Zona horaria para recordatorios y horas (default `America/Bogota`). |
+| `AI_MESSAGE_RETENTION_DAYS` | Días que se guardan los mensajes que lee la IA (default 30). |
+| `AI_DATA_DIR` | Carpeta con datos que no van al repo, como `ejemplos.json` (default `data/pingou`). |
+| `AI_BOT_ALIASES` | Apodos extra con los que lo llaman, separados por coma. |
+| `TAVILY_API_KEY`, `GITHUB_TOKEN`, `GROQ_API_KEY`, `TENOR_API_KEY` | Opcionales: búsqueda web, más cupo en la API de GitHub, transcribir audios y GIFs. |
 | `RUN_MIGRATIONS` | Aplica migraciones al arrancar (`true` en Docker). |
-| `FEATURE_RESEARCH` | Activa la investigación web. |
 | `ENABLE_GUILD_MEMBERS` | Añade el intent privilegiado `GuildMembers`. |
 | `ENABLE_MESSAGE_CONTENT` | Añade el intent privilegiado `MessageContent`. |
 
@@ -123,27 +131,43 @@ Para cambios futuros, agregá una nueva entrada a `MIGRATIONS` con SQL aditivo y
 
 ## IA
 
-Pipeline: redacción de secretos → gate de política → planner JSON validado con Zod → reglas de complejidad →
-investigación web (DDG Lite vía Jina, URLs validadas) → síntesis con fuentes delimitadas →
-post-proceso y memoria.
+La IA de Pingou es un agente con personalidad propia (`src/services/pingou/`). No responde solo a
+menciones: lee la charla, decide si le hablan a él y actúa con herramientas.
 
-Guardrails:
+- **¿Le hablan a él?** DMs y respuestas a sus mensajes, siempre. Si lo nombran ("pingou",
+  "pingu", un @), reglas gratis deciden los casos claros ("dile a pingou" no es para él) y el modelo
+  decide los dudosos viendo quién le responde a quién. En hilos y posts del foro donde ya habló,
+  el modelo mira si el mensaje sigue la charla con él, es para otra persona o cierra el tema.
+- **Agente con herramientas**: hablar, reaccionar, quedarse callado, buscar en internet, leer links
+  y GitHub, versiones exactas de paquetes, ejecutar código (Wandbox), buscar en el historial,
+  recordar cosas de la gente, notas propias, archivos, hilos, encuestas, recordatorios con día y
+  hora e info del server. Algunos pedidos lo obligan a usar una herramienta antes de responder
+  (qué imprime un código, reglas del server, recomendar cursos, recordatorios...).
+- **Voz**: personalidad y guía de cómo se habla en el server (`prompts.ts`), y filtros antes de
+  enviar (muletillas de asistente, voseo cuando nadie lo usa, la misma muletilla en cada mensaje,
+  frases repetidas).
+- **Se mete solo** (solo con `ENABLE_MESSAGE_CONTENT`): espera a que el canal se calle, el modelo
+  puntúa si vale la pena y elige un estilo. Mide cómo le fue (respuestas, reacciones, que lo
+  manden a callar), ajusta cuándo se mete en cada canal y cada pocas intervenciones reflexiona y
+  escribe lecciones. También contesta posts del foro que nadie respondió.
+- **Comandos**: `/pingou aprendido | callate | nivel | canal | excluir | dato | olvidar |
+  reflexionar | ignorarme`. Los que cambian ajustes son solo para admins y mods.
 
-- **Claves**: cualquier secreto (OpenAI, AWS, GitHub, Discord, JWT, PEM, URLs de DB, etc.) se
-  reemplaza por `[CLAVE REDACTADA]` antes de llamar al modelo, guardar historial o loguear. Si el
-  usuario pegó una, se le avisa sin repetirla.
-- **Contenido ilegal**: se rechazan pedidos de malware, fraude, daño a personas, autolesión y
-  contenido sexual con menores. La seguridad defensiva/educativa sí se permite.
-- **Prompt injection**: las fuentes web son contenido no confiable, van delimitadas y el modelo
-  recibe la instrucción de ignorar órdenes embebidas. Las URLs privadas/localhost se bloquean.
-- **No perder el hilo**: historial por usuario+canal (10 turnos, 7 días), fuentes recientes,
-  follow-ups, planner tolerante a JSON inválido, fallback entre modelos y respuestas de error
-  claras. `/olvidar` borra todo.
+Privacidad y seguridad:
 
-> El transporte usa AI SDK; los modelos se configuran por tier (`FAST`/`COMPLEX`/`VISION`) y la app no depende del SDK de un proveedor específico.
+- **Sin entrenamiento**: cada petición va con `provider.zdr = true`, `data_collection: "deny"` y
+  `allow_fallbacks: false`. OpenRouter solo usa los proveedores de la lista.
+- **Claves**: todo lo que entra pasa por `redactSecrets` antes de guardarse o llegar al modelo. Los
+  logs nunca llevan el texto de la gente.
+- **Retención**: los mensajes que lee se borran a los `AI_MESSAGE_RETENTION_DAYS` días. Si alguien
+  borra un mensaje en Discord, también se borra aquí. `/pingou ignorarme` y `/pingou olvidar` borran
+  lo que recuerda de una persona.
+- **Pedidos dañinos**: `screenInput` detecta los casos claros (malware, autolesión...) y el modelo
+  contesta que no, a su manera. Los links internos o privados no se leen.
 
-> "Infalible" no existe: son defensas en capas. Los tests cubren los casos conocidos y el bot
-> degrada de forma segura cuando el proveedor falla.
+Datos reales del server: los fragmentos de charlas que usa como ejemplo de voz no van al repo. Si
+existe `AI_DATA_DIR/ejemplos.json` (una lista de `{ "situacion", "canal", "lineas" }`), los usa; si
+no, funciona igual.
 
 ## Código y commits
 

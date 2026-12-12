@@ -20,9 +20,12 @@ capas y la paridad funcional.
 4. **PGlite 0.6** para tests de integración en memoria; sin Docker en CI/local.
 5. **Contenedor explícito** (`createRuntime`) en lugar de singletons importados: los servicios
    reciben repositorios, clock, logger y `DiscordApi`; los tests usan fakes.
-6. **Puertos** (`DiscordApi`, `AiProvider`) para desacoplar Seyfert y **Vercel AI SDK** de la lógica. El transporte usa `ai` + `@ai-sdk/openai-compatible` contra NVIDIA NIM.
-7. **Guardrails de IA** deterministas + planner: redacción de secretos, política de contenido,
-   delimitación de fuentes, validación SSRF y fallback entre modelos.
+6. **Puertos** (`DiscordApi`, `ChatPort`) para desacoplar Seyfert de la lógica. La IA habla con
+   OpenRouter por `fetch` (API compatible con OpenAI): el body fija el proveedor, ZDR y sin respaldo,
+   algo que el SDK genérico no expresaba. Ver la sección IA del README.
+7. **IA como agente** con herramientas y reglas deterministas alrededor del modelo: redacción de
+   secretos, política de contenido, herramientas obligatorias para ciertos pedidos, filtros de
+   estilo, validación SSRF y retención de mensajes.
 8. **Cobertura** con umbral 85% líneas / 85% funciones; los adaptadores de Discord se cubren con
    tests de handlers + un test de arquitectura que importa todos los módulos.
 
