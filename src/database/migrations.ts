@@ -199,4 +199,17 @@ export const MIGRATIONS: readonly Migration[] = [
 			`CREATE INDEX IF NOT EXISTS rep_history_issuer_idx ON rep_history (issued_by, created_at)`,
 		],
 	},
+	{
+		id: "0003_suggestions",
+		statements: [
+			`CREATE TABLE IF NOT EXISTS suggestions (
+				message_id varchar(64) PRIMARY KEY NOT NULL,
+				channel_id varchar(64) NOT NULL,
+				user_id varchar(64) NOT NULL,
+				content text NOT NULL,
+				created_at timestamp DEFAULT now() NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS suggestions_user_idx ON suggestions (user_id, created_at)`,
+		],
+	},
 ];

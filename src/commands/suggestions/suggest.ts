@@ -6,9 +6,9 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { suggestionCard } from "@/discord/cards";
+import { getRuntime } from "@/core/container";
+import { ephemeral, status, suggestionCard } from "@/discord/cards";
 
 const options = {
 	sugerencia: createStringOption({
@@ -42,11 +42,26 @@ export default class SuggestCommand extends Command {
 			name: `Sugerencia de ${ctx.author.username}`,
 		});
 
+		// Se guarda para que el autor pueda borrarla con /eliminar-sugerencia.
+		// Si falla, la sugerencia queda publicada igual.
+		const runtime = getRuntime();
+		await runtime.repos.community
+			.createSuggestion({
+				messageId: message.id,
+				channelId: message.channelId,
+				userId: ctx.author.id,
+				content: sugerencia,
+			})
+			.catch((error) => runtime.logger.error({ error }, "failed to save suggestion"));
+
 		await ctx.editOrReply({
-			content:
-				"Tu sugerencia se ha enviado con éxito." +
-				`\n\nPuedes verla en https://discord.com/channels/${ctx.guildId}/${CONFIG.CHANNELS.SUGGESTIONS}/${message.id}`,
-			flags: MessageFlags.Ephemeral,
+			...ephemeral(
+				status(
+					"success",
+					"Sugerencia enviada",
+					`Puedes verla en https://discord.com/channels/${ctx.guildId}/${CONFIG.CHANNELS.SUGGESTIONS}/${message.id}\nSi te arrepientes, bórrala con /eliminar-sugerencia.`,
+				),
+			),
 		});
 	}
 }

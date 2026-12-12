@@ -18,7 +18,17 @@ export const CUSTOM_IDS = {
 	threadCloseConfirm: (kind: string, authorId: string) => `thread-close-ok:${kind}:${authorId}`,
 	threadCloseCancel: "thread-close-no",
 	threadReport: (channelId: string, messageId: string) => `thread-report:${channelId}:${messageId}`,
+	suggestionDeleteModal: "suggestion-delete-modal",
+	suggestionSelect: "suggestion",
+	suggestionDeleteConfirm: (messageId: string) => `suggestion-delete-ok:${messageId}`,
+	suggestionDeleteCancel: "suggestion-delete-no",
 } as const;
+
+/** Id del mensaje de la sugerencia en el botón de confirmar, o null. */
+export function parseSuggestionDelete(customId: string): string | null {
+	const match = /^suggestion-delete-ok:(\d+)$/.exec(customId);
+	return match?.[1] ?? null;
+}
 
 export type ThreadNoticeKind = "job" | "service" | "project";
 

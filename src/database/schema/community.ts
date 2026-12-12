@@ -61,3 +61,19 @@ export const starboardPosts = pgTable("starboard_posts", {
 	channelId: varchar("channel_id", { length: 64 }).notNull(),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+/**
+ * Sugerencias enviadas con /sugerir, para que cada autor pueda borrar las
+ * suyas con /eliminar-sugerencia. El id es el del mensaje en el canal.
+ */
+export const suggestions = pgTable(
+	"suggestions",
+	{
+		messageId: varchar("message_id", { length: 64 }).primaryKey(),
+		channelId: varchar("channel_id", { length: 64 }).notNull(),
+		userId: varchar("user_id", { length: 64 }).notNull(),
+		content: text("content").notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(table) => [index("suggestions_user_idx").on(table.userId, table.createdAt)],
+);
