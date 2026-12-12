@@ -32,6 +32,7 @@ import { ScamDomainService } from "@/services/scamDomainService";
 import { ScamGuardService } from "@/services/scamGuardService";
 import { SchedulerService } from "@/services/schedulerService";
 import { SecretGuardService } from "@/services/secretGuardService";
+import { StarboardService } from "@/services/starboardService";
 import { TempRoleService } from "@/services/tempRoleService";
 import { VoiceRestrictService } from "@/services/voiceRestrictService";
 
@@ -63,6 +64,7 @@ export interface Services {
 	secretGuard: SecretGuardService;
 	scamDomains: ScamDomainService;
 	scamGuard: ScamGuardService;
+	starboard: StarboardService;
 }
 
 export interface Runtime {
@@ -145,6 +147,7 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	const tempRole = new TempRoleService(scheduler, discord, logger);
 	const secretGuard = new SecretGuardService(discord, logger);
 	const scamDomains = new ScamDomainService(logger);
+	const starboard = new StarboardService(repos.community, discord, logger);
 	const scamGuard = new ScamGuardService(
 		scamDomains,
 		moderation,
@@ -178,6 +181,7 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 			secretGuard,
 			scamDomains,
 			scamGuard,
+			starboard,
 		},
 		ai,
 		memory,

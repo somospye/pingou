@@ -134,11 +134,16 @@ export class SeyfertDiscordApi implements DiscordApi {
 				"ownerId" in channel && typeof channel.ownerId === "string" ? channel.ownerId : undefined,
 			isThread: channel.isThread?.() ?? false,
 			isForum: channel.isForum?.() ?? false,
+			nsfw: "nsfw" in channel ? Boolean(channel.nsfw) : undefined,
 		};
 	}
 
-	async fetchMessage(channelId: string, messageId: string): Promise<MessageInfo | null> {
-		const message = await this.client.messages.fetch(messageId, channelId).catch(() => null);
+	async fetchMessage(
+		channelId: string,
+		messageId: string,
+		fresh = false,
+	): Promise<MessageInfo | null> {
+		const message = await this.client.messages.fetch(messageId, channelId, fresh).catch(() => null);
 		if (!message) return null;
 		return {
 			id: message.id,
@@ -154,7 +159,25 @@ export class SeyfertDiscordApi implements DiscordApi {
 				size: attachment.size,
 			})),
 			url: message.url,
+			authorAvatar: message.author.avatarURL?.(),
+			authorBot: Boolean(message.author.bot),
+			createdAt: new Date(message.createdTimestamp),
+			reference: message.referencedMessage
+				? {
+						authorName: message.referencedMessage.author?.username ?? "alguien",
+						content: message.referencedMessage.content ?? "",
+					}
+				: null,
 		};
+	}
+
+	async fetchReactionUsers(
+		channelId: string,
+		messageId: string,
+		emoji: string,
+	): Promise<Array<{ id: string; bot: boolean }>> {
+		const users = await this.client.reactions.fetch(messageId, channelId, emoji, { limit: 100 });
+		return users.map((user) => ({ id: user.id, bot: Boolean(user.bot) }));
 	}
 
 	async listRoles(guildId: string): Promise<Array<{ id: string; name: string }>> {

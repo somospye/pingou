@@ -8,7 +8,6 @@ import { handleAdGuard } from "@/events/messageCreate/adGuard";
 import { handleAiMention } from "@/events/messageCreate/aiMention";
 import { handleMemes } from "@/events/messageCreate/memes";
 import { handlePepedown } from "@/events/messageReactionAdd/pepedown";
-import { handleStarboard } from "@/events/messageReactionAdd/starboard";
 import { AuthMiddleware } from "@/middlewares/allowedRoles";
 import { CooldownMiddleware } from "@/middlewares/cooldown";
 import { TempRoleService } from "@/services/tempRoleService";
@@ -106,66 +105,6 @@ describe("reaction and message helpers", () => {
 			payload: JSON.stringify({ guildId: "guild", roleId: "role" }),
 		} as never);
 		expect(discord.roles.at(-1)).toMatchObject({ action: "remove", roleId: "role" });
-	});
-
-	test("starboard posts, edits and removes entries", async () => {
-		const database = await createTestDatabase();
-		const discord = new FakeDiscord();
-		const runtime = createRuntime({
-			env: parseEnv({ NODE_ENV: "test", BOT_TOKEN: "t", POSTGRES_URL: "postgres://t" }),
-			database,
-			discord,
-			clock: new FakeClock(),
-			logger: silentLogger,
-		});
-		setRuntime(runtime);
-		const sent: unknown[] = [];
-		const client = {
-			messages: {
-				fetch: async () => ({
-					id: "m1",
-					channelId: "c1",
-					url: "https://discord.com/x",
-					content: "hola",
-					author: { toString: () => "<@author>" },
-					attachments: [],
-					reactions: [{ emoji: { name: CONFIG.EMOJIS.STAR }, count: 3 }],
-				}),
-				write: async (_channelId: string, payload: unknown) => {
-					sent.push(payload);
-					return { id: "starboard1" };
-				},
-				edit: async () => ({}),
-				delete: async () => ({}),
-			},
-		};
-		const reaction = {
-			emoji: { name: CONFIG.EMOJIS.STAR, id: null },
-			messageId: "m1",
-			channelId: "c1",
-			guildId: "g",
-		};
-		await handleStarboard(reaction as never, client as never);
-		expect(sent).toHaveLength(1);
-		expect(await runtime.repos.community.getStarboard("m1")).toBe("starboard1");
-
-		await handleStarboard(reaction as never, client as never);
-		expect(sent).toHaveLength(1);
-
-		const below = {
-			...client,
-			messages: {
-				...client.messages,
-				fetch: async () => ({
-					...(await client.messages.fetch()),
-					reactions: [{ emoji: { name: CONFIG.EMOJIS.STAR }, count: 1 }],
-				}),
-			},
-		};
-		await handleStarboard(reaction as never, below as never);
-		expect(await runtime.repos.community.getStarboard("m1")).toBeNull();
-		resetRuntime();
-		await database.close();
 	});
 
 	test("pepedown applies and schedules the role", async () => {

@@ -87,6 +87,13 @@ export const CONFIG = {
 		STAFF_PER_DAY: 20,
 		STAFF_PER_RECEIVER_PER_DAY: 5,
 	},
+	// Starboard: con THRESHOLD ⭐ (sin contar al autor ni a bots) el mensaje
+	// entra; sale cuando baja de REMOVE_BELOW, para que no entre y salga con
+	// cada reacción. Requiere ENABLE_MESSAGE_CONTENT.
+	STARBOARD: {
+		THRESHOLD: 3,
+		REMOVE_BELOW: 2,
+	},
 	// Anti-estafas: lista de dominios de Sinking Yachts (FishFish de respaldo).
 	// Requiere ENABLE_MESSAGE_CONTENT.
 	SCAM_GUARD: {
