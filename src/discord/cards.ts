@@ -10,6 +10,7 @@ import {
 import { ComponentType, MessageFlags, Spacing } from "seyfert/lib/types";
 import { CONFIG, MOD_ACTION_LABELS } from "@/config";
 import type { ModActionType } from "@/core/types";
+import type { SecretFinding, SecretNotice } from "@/services/secretGuardService";
 import { formatDurationForModEmbed } from "@/utils/duration";
 import type { SystemStats } from "@/utils/system";
 import { type EmojiName, emoji } from "./emojis";
@@ -929,5 +930,75 @@ export function systemStatsCard(
 				),
 		],
 		footer: [timestamp()],
+	});
+}
+
+// ── Claves expuestas ──────────────────────────────────────────────────────
+
+const labels = (findings: readonly SecretFinding[]) => [...new Set(findings.map((f) => f.label))];
+
+/**
+ * Aviso al autor. Sencillo a propósito: no nombra servicios ni pone enlaces,
+ * porque no siempre se sabe de qué servicio es cada clave.
+ */
+export function secretLeakDMCard(data: {
+	channelId: string;
+	findings: readonly SecretFinding[];
+}): Card {
+	const values = data.findings
+		.slice(0, 10)
+		.map((f) => `- \`${f.masked}\`${f.source ? ` en \`${f.source}\`` : ""}`);
+	return card({
+		color: COLORS.red,
+		icon: "key",
+		title: "Revoca tus claves ahora",
+		body: [
+			`Compartiste claves o tokens en <#${data.channelId}>. Ya borré el mensaje, pero alguien pudo copiarlos antes. **Revócalos y crea otros.**`,
+			"",
+			...values,
+			data.findings.length > 10 && `- y ${data.findings.length - 10} más`,
+		],
+		footer: [
+			"Si tienes que pasarle una clave a alguien, mándasela por MD y solo si confías en esa persona.",
+		],
+	});
+}
+
+export function secretLeakNoticeCard(userId: string): Card {
+	return card({
+		color: COLORS.red,
+		icon: "key",
+		title: "Borré un mensaje con claves a la vista",
+		body: [`<@${userId}>, revoca las claves o tokens que pegaste. Alguien pudo copiarlos.`],
+		footer: ["Este aviso se borra en 20 segundos"],
+	});
+}
+
+const NOTICE_LABEL: Record<SecretNotice, string> = {
+	dm: "por MD",
+	channel: "en el canal (tiene los MD cerrados)",
+	none: "no se pudo avisar",
+};
+
+export function secretLeakLogCard(data: {
+	userId: string;
+	userTag: string;
+	channelId: string;
+	findings: readonly SecretFinding[];
+	notice: SecretNotice;
+}): Card {
+	const files = [...new Set(data.findings.map((f) => f.source).filter(Boolean))];
+	return card({
+		color: COLORS.orange,
+		icon: "key",
+		title: "Mensaje con claves borrado",
+		body: [
+			field("Usuario", `${data.userTag} (<@${data.userId}>)`),
+			field("Canal", `<#${data.channelId}>`),
+			field("Encontrado", labels(data.findings).join(", ")),
+			files.length > 0 && field("Archivos", files.map((name) => `\`${name}\``).join(", ")),
+			field("Aviso", NOTICE_LABEL[data.notice]),
+		],
+		footer: ["Los valores no se guardan ni se muestran", timestamp()],
 	});
 }

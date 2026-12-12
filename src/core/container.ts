@@ -29,6 +29,7 @@ import { ReportService } from "@/services/reportService";
 import { ReputationService } from "@/services/reputationService";
 import { ResearchService } from "@/services/researchService";
 import { SchedulerService } from "@/services/schedulerService";
+import { SecretGuardService } from "@/services/secretGuardService";
 import { TempRoleService } from "@/services/tempRoleService";
 import { VoiceRestrictService } from "@/services/voiceRestrictService";
 
@@ -57,6 +58,7 @@ export interface Services {
 	voiceRestrict: VoiceRestrictService;
 	bump: BumpService;
 	tempRole: TempRoleService;
+	secretGuard: SecretGuardService;
 }
 
 export interface Runtime {
@@ -137,6 +139,7 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 	const voiceRestrict = new VoiceRestrictService(scheduler, discord, logger);
 	const bump = new BumpService(repos.community, scheduler, discord, logger);
 	const tempRole = new TempRoleService(scheduler, discord, logger);
+	const secretGuard = new SecretGuardService(discord, logger);
 
 	return {
 		env,
@@ -158,6 +161,7 @@ export function createRuntime(options: CreateRuntimeOptions): Runtime {
 			voiceRestrict,
 			bump,
 			tempRole,
+			secretGuard,
 		},
 		ai,
 		memory,
