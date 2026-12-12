@@ -50,11 +50,6 @@ export const deletedForumPosts = pgTable("deleted_forum_posts", {
 	deletedAt: timestamp("deleted_at").defaultNow().notNull(),
 });
 
-export const censorWords = pgTable("censor_words", {
-	word: varchar("word", { length: 128 }).primaryKey(),
-	createdAt: timestamp("created_at").defaultNow().notNull(),
-});
-
 export const starboardPosts = pgTable("starboard_posts", {
 	originalMessageId: varchar("original_message_id", { length: 64 }).primaryKey(),
 	starboardMessageId: varchar("starboard_message_id", { length: 64 }).notNull(),

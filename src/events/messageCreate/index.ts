@@ -6,7 +6,6 @@ import { handleAiMention } from "./aiMention";
 import { handleAutoThread } from "./autoThread";
 import { handleMemes } from "./memes";
 import { handleThanks } from "./thanks";
-import { handleWordCensor } from "./wordCensor";
 
 export default createEvent({
 	data: { once: false, name: "messageCreate" },
@@ -17,7 +16,6 @@ export default createEvent({
 		}
 		if (message.author.bot) return;
 
-		if (await handleWordCensor(message, client)) return;
 		await handleMemes(message, client);
 
 		if (await handleAdGuard(message, client)) return;

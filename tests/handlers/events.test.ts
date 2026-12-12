@@ -15,7 +15,6 @@ import messageCreate from "@/events/messageCreate/index";
 import { handleThanks } from "@/events/messageCreate/thanks";
 import messageDelete from "@/events/messageDelete";
 import messageReactionAdd from "@/events/messageReactionAdd/index";
-import messageUpdate from "@/events/messageUpdate/index";
 import threadCreate from "@/events/threadCreate";
 import { FakeClient } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
@@ -93,11 +92,6 @@ describe("events smoke", () => {
 	test("messageCreate processes a plain message without crashing", async () => {
 		const client = new FakeClient();
 		await run(messageCreate, message({ content: "hola comunidad" }), client.asClient());
-	});
-
-	test("messageUpdate delegates to the censor (disabled)", async () => {
-		const client = new FakeClient();
-		await run(messageUpdate, [message({ content: "hola" }), message()], client.asClient());
 	});
 
 	test("messageDelete removes forum starters", async () => {

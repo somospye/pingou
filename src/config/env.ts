@@ -33,10 +33,8 @@ export const envSchema = z.object({
 	LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 	RUN_MIGRATIONS: boolFromEnv(false),
 	FEATURE_RESEARCH: boolFromEnv(true),
-	FEATURE_CENSOR: boolFromEnv(false),
 	ENABLE_GUILD_MEMBERS: boolFromEnv(false),
 	ENABLE_MESSAGE_CONTENT: boolFromEnv(false),
-	CENSOR_WORDS_PATH: z.string().default("./censorWords.json"),
 });
 
 export type Env = z.infer<typeof envSchema>;

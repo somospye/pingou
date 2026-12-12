@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { CONFIG } from "@/config/constants";
 import { createLogger } from "@/core/logger";
 import { SeyfertDiscordApi } from "@/discord/api";
 import {
@@ -11,7 +10,6 @@ import {
 	threadCloseConfirmRow,
 } from "@/discord/components";
 import { buildCloseConfirm, buildStatus, buildThreadNotice } from "@/discord/notices";
-import { repostAsUser } from "@/discord/webhooks";
 import { FakeClient } from "../helpers/context";
 
 describe("logger and V2 notices", () => {
@@ -75,33 +73,5 @@ describe("Seyfert adapter", () => {
 		expect((await api.fetchMessage("c", "m"))?.content).toBe("contenido");
 		expect(await api.listRoles("g")).toEqual([]);
 		expect((await api.createRole("g", "new")).id).toBe("created-role");
-	});
-
-	test("reposts censored messages through a webhook", async () => {
-		const writes: unknown[] = [];
-		const client = {
-			channels: {
-				fetch: async () => ({ id: "c", isThread: () => false }),
-			},
-			webhooks: {
-				listFromChannel: async () => [{ id: "w", token: "t", name: "Pingou" }],
-				create: async () => ({ id: "w", token: "t" }),
-				writeMessage: async (...args: unknown[]) => {
-					writes.push(args);
-				},
-			},
-		};
-		await repostAsUser(
-			client as never,
-			{
-				channelId: "c",
-				content: "malo",
-				author: { username: "user", avatarURL: () => undefined },
-				member: { displayName: "user", avatarURL: () => undefined },
-			} as never,
-			"m**o",
-		);
-		expect(writes).toHaveLength(1);
-		void CONFIG;
 	});
 });

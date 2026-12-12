@@ -14,7 +14,6 @@ import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/co
 import { silentLogger } from "@/core/logger";
 import { CUSTOM_IDS } from "@/discord/customIds";
 import { handleAiMention } from "@/events/messageCreate/aiMention";
-import { handleWordCensor } from "@/events/messageCreate/wordCensor";
 import messageDelete from "@/events/messageDelete";
 import { handleStarboard } from "@/events/messageReactionAdd/starboard";
 import { commandContext, componentContext, FakeClient, modalContext } from "../helpers/context";
@@ -229,49 +228,6 @@ describe("more handlers", () => {
 		);
 		await new ThreadCloseButton().run(ctx);
 		expect(calls.writes.length).toBe(1);
-	});
-
-	test("wordCensor deletes and reposts when enabled", async () => {
-		const censorDatabase = await createTestDatabase();
-		const censorDiscord = new FakeDiscord();
-		const censorRuntime = createRuntime({
-			env: parseEnv({
-				NODE_ENV: "test",
-				BOT_TOKEN: "t",
-				POSTGRES_URL: "postgres://t",
-				FEATURE_CENSOR: "true",
-			}),
-			database: censorDatabase,
-			discord: censorDiscord,
-			clock: new FakeClock(),
-			logger: silentLogger,
-		});
-		setRuntime(censorRuntime);
-		await censorRuntime.repos.community.addCensorWord("malo");
-		await censorRuntime.services.censor.init();
-		let deleted = 0;
-		const client = {
-			channels: { fetch: async () => ({ id: "c", isThread: () => false }) },
-			webhooks: {
-				listFromChannel: async () => [{ id: "w", token: "t", name: "Pingou" }],
-				create: async () => ({ id: "w", token: "t" }),
-				writeMessage: async () => {},
-			},
-		};
-		const message = {
-			channelId: "c",
-			content: "eso es malo",
-			author: { username: "user", avatarURL: () => undefined },
-			member: { displayName: "user", avatarURL: () => undefined },
-			delete: async () => {
-				deleted += 1;
-			},
-		};
-		expect(await handleWordCensor(message as never, client as never)).toBe(true);
-		expect(deleted).toBe(1);
-		resetRuntime();
-		setRuntime(runtime);
-		await censorDatabase.close();
 	});
 
 	test("aiMention handles forget requests and cooldowns", async () => {

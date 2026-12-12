@@ -135,7 +135,7 @@ describe("repositories", () => {
 		expect((await invites.getStat("inviter", "guild")).currentMembers).toBe(0);
 	});
 
-	test("community: ads, bumps, moves, censor and starboard", async () => {
+	test("community: ads, bumps, moves and starboard", async () => {
 		await community.createAdPost({
 			userId: "u",
 			channelId: "c",
@@ -160,10 +160,6 @@ describe("repositories", () => {
 		expect((await community.addMoveVoter("t1", "v1"))?.voterIds).toEqual(["v1"]);
 		expect(await community.addMoveVoter("t1", "v1")).toBeNull();
 		expect(await community.deletePendingMove("t1")).toHaveLength(1);
-
-		await community.addCensorWord("malo");
-		expect(await community.addCensorWord("malo")).toBe(false);
-		expect(await community.listCensorWords()).toContain("malo");
 
 		await community.setStarboard("m1", "s1", "c1");
 		expect(await community.getStarboard("m1")).toBe("s1");

@@ -33,7 +33,6 @@ services:
       - AI_BASE_URL=${AI_BASE_URL:-https://integrate.api.nvidia.com/v1}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - FEATURE_RESEARCH=${FEATURE_RESEARCH:-true}
-      - FEATURE_CENSOR=${FEATURE_CENSOR:-false}
       - ENABLE_GUILD_MEMBERS=${ENABLE_GUILD_MEMBERS:-false}
       - ENABLE_MESSAGE_CONTENT=${ENABLE_MESSAGE_CONTENT:-false}
     restart: unless-stopped

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import AddCensorWordCommand from "@/commands/censor/addcensorword";
 import DelInviteCommand from "@/commands/invites/delinvite";
 import DelInvitesCommand from "@/commands/invites/delinvites";
 import InvitesCommand from "@/commands/invites/invites";
@@ -99,17 +98,6 @@ describe("commands smoke", () => {
 			await new ModStatsCommand().run(ctx as never);
 			expect(calls.edits.length).toBe(1);
 		}
-	});
-
-	test("addcensorword with feature disabled", async () => {
-		const client = new FakeClient();
-		const { ctx, calls } = commandContext(
-			{ palabra: "malo" },
-			{ client: client.asClient() },
-			client,
-		);
-		await new AddCensorWordCommand().run(ctx as never);
-		expect(calls.writes.length).toBe(1);
 	});
 
 	test("invites commands", async () => {

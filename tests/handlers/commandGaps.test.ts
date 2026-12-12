@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import AddCensorWordCommand from "@/commands/censor/addcensorword";
 import DelInvitesCommand from "@/commands/invites/delinvites";
 import InvitesCommand from "@/commands/invites/invites";
 import JobCommand from "@/commands/jobs/job";
@@ -63,7 +62,6 @@ describe("command gaps", () => {
 				NODE_ENV: "test",
 				BOT_TOKEN: "t",
 				POSTGRES_URL: "postgres://t",
-				FEATURE_CENSOR: "true",
 			}),
 			database,
 			discord,
@@ -84,17 +82,6 @@ describe("command gaps", () => {
 	afterAll(async () => {
 		resetRuntime();
 		await database.close();
-	});
-
-	test("addcensorword adds and then reports a duplicate", async () => {
-		const client = new FakeClient();
-		const first = commandContext({ palabra: "palabra" }, { client: client.asClient() }, client);
-		await new AddCensorWordCommand().run(first.ctx as never);
-		expect(JSON.stringify(first.calls.writes[0])).toContain("agregada");
-
-		const second = commandContext({ palabra: "palabra" }, { client: client.asClient() }, client);
-		await new AddCensorWordCommand().run(second.ctx as never);
-		expect(JSON.stringify(second.calls.writes[0])).toContain("ya está");
 	});
 
 	test("kick succeeds and logs the case", async () => {
