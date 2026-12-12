@@ -59,6 +59,8 @@ async function bootstrap(): Promise<void> {
 		.catch((error) => logger.warn({ error }, "app emoji sync failed"));
 	await client.uploadCommands({ cachePath: "./commands.json" });
 	runtime.services.scheduler.start();
+	// La lista de estafas solo sirve si el bot puede leer los mensajes
+	if (env.ENABLE_MESSAGE_CONTENT) runtime.services.scamDomains.start();
 
 	const cleanup = async (): Promise<void> => {
 		const tasks = [

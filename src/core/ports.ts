@@ -57,6 +57,13 @@ export interface DiscordApi {
 	addRole(guildId: string, userId: string, roleId: string): Promise<void>;
 	removeRole(guildId: string, userId: string, roleId: string): Promise<void>;
 	setVoiceMute(guildId: string, userId: string, muted: boolean, reason?: string): Promise<void>;
+	/** Aísla al miembro `durationMs` milisegundos, o quita el aislamiento con null. */
+	timeoutMember(
+		guildId: string,
+		userId: string,
+		durationMs: number | null,
+		reason?: string,
+	): Promise<void>;
 	fetchGuildName(guildId: string): Promise<string>;
 	listInvites(guildId: string): Promise<InviteInfo[]>;
 	createForumPost(forumId: string, name: string, payload: WritePayload): Promise<{ id: string }>;

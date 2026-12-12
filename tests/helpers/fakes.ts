@@ -22,6 +22,7 @@ export class FakeDiscord implements DiscordApi {
 		action: "add" | "remove";
 	}> = [];
 	readonly voiceMutes: Array<{ guildId: string; userId: string; muted: boolean }> = [];
+	readonly timeouts: Array<{ guildId: string; userId: string; durationMs: number | null }> = [];
 	members = new Map<string, MemberInfo>();
 	invites = new Map<string, InviteInfo[]>();
 	channels = new Map<string, ChannelInfo>();
@@ -41,6 +42,10 @@ export class FakeDiscord implements DiscordApi {
 		_messageId: string,
 		_payload: WritePayload,
 	): Promise<void> {}
+
+	async timeoutMember(guildId: string, userId: string, durationMs: number | null): Promise<void> {
+		this.timeouts.push({ guildId, userId, durationMs });
+	}
 
 	async deleteMessage(_channelId: string, _messageId: string): Promise<void> {}
 

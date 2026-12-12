@@ -1,18 +1,11 @@
-import {
-	type ActionRow,
-	type Button,
-	Container,
-	Section,
-	Separator,
-	TextDisplay,
-	Thumbnail,
-} from "seyfert";
-import { ComponentType, MessageFlags, Spacing } from "seyfert/lib/types";
+import { ActionRow, Button, Container, Section, Separator, TextDisplay, Thumbnail } from "seyfert";
+import { ButtonStyle, ComponentType, MessageFlags, Spacing } from "seyfert/lib/types";
 import { CONFIG, MOD_ACTION_LABELS } from "@/config";
 import type { ModActionType } from "@/core/types";
 import type { SecretFinding, SecretNotice } from "@/services/secretGuardService";
 import { formatDurationForModEmbed } from "@/utils/duration";
 import type { SystemStats } from "@/utils/system";
+import { CUSTOM_IDS } from "./customIds";
 import { type EmojiName, emoji } from "./emojis";
 
 export const COLORS = {
@@ -1001,4 +994,233 @@ export function secretLeakLogCard(data: {
 		],
 		footer: ["Los valores no se guardan ni se muestran", timestamp()],
 	});
+}
+
+// ── Anti-estafas ──────────────────────────────────────────────────────────
+
+/**
+ * MD al que mandó un enlace de estafa. El botón para apelar va al lado del
+ * texto que lo explica, como accesorio de una sección.
+ */
+export function scamDMCard(data: {
+	guildId: string;
+	guildName: string;
+	caseId: number;
+	days: number;
+	detail: string;
+}): Card {
+	const container = new Container()
+		.setColor(COLORS.red)
+		.addComponents(
+			new TextDisplay().setContent(
+				`### ${emoji("mute")} Te silenciamos ${data.days} días en ${data.guildName}`,
+			),
+			new TextDisplay().setContent(
+				join([
+					`Tu cuenta mandó un enlace de estafa (${data.detail}) y borramos el mensaje.`,
+					"Lo más probable es que alguien haya entrado a tu cuenta. **Cambia tu contraseña, cierra sesión en todos los dispositivos y activa la verificación en dos pasos.**",
+				]),
+			),
+			new Section()
+				.addComponents(
+					new TextDisplay().setContent("Si fue un error, apela y un moderador revisará tu caso."),
+				)
+				.setAccessory(
+					new Button()
+						.setCustomId(CUSTOM_IDS.scamAppeal(data.guildId, data.caseId))
+						.setLabel("Apelar")
+						.setStyle(ButtonStyle.Primary),
+				),
+			new Separator().setDivider(true).setSpacing(Spacing.Small),
+			new TextDisplay().setContent(`-# Caso #${data.caseId}`),
+		);
+	return { components: [container], flags: MessageFlags.IsComponentsV2 };
+}
+
+/** Aviso al staff de un mensaje sospechoso, para que decida. */
+export function scamSuspectCard(data: {
+	guildId: string;
+	channelId: string;
+	messageId: string;
+	userId: string;
+	userTag: string;
+	content: string;
+	reasons: string[];
+}): Card {
+	const url = `https://discord.com/channels/${data.guildId}/${data.channelId}/${data.messageId}`;
+	return card({
+		color: COLORS.orange,
+		icon: "report",
+		title: "Mensaje sospechoso",
+		body: [
+			field("Autor", `${data.userTag} (<@${data.userId}>)`),
+			field("Canal", `<#${data.channelId}> · [Ir al mensaje](${url})`),
+			"",
+			"**Por qué**",
+			...data.reasons.slice(0, 6).map((reason) => `- ${reason}`),
+			"",
+			"**Mensaje**",
+			quote(data.content, 800),
+		],
+		rows: [
+			new ActionRow<Button>().setComponents([
+				new Button()
+					.setCustomId(CUSTOM_IDS.scamSuspectDelete(data.channelId, data.messageId, data.userId))
+					.setLabel("Borrar y silenciar")
+					.setStyle(ButtonStyle.Danger),
+				new Button()
+					.setCustomId(CUSTOM_IDS.scamSuspectIgnore(data.channelId, data.messageId, data.userId))
+					.setLabel("Ignorar")
+					.setStyle(ButtonStyle.Secondary),
+			]),
+		],
+		footer: ["Borrar silencia 7 días al autor y le avisa para que pueda apelar", timestamp()],
+	});
+}
+
+/** MD cuando el bot borró un enlace de estafa pero no pudo silenciar al autor. */
+export function scamWarningDMCard(data: { guildName: string; detail: string }): Card {
+	return card({
+		color: COLORS.red,
+		icon: "trash",
+		title: "Borramos un enlace de estafa de tu cuenta",
+		body: [
+			`Tu cuenta mandó un enlace de estafa (${data.detail}) en ${data.guildName} y borramos el mensaje.`,
+			"Lo más probable es que alguien haya entrado a tu cuenta. **Cambia tu contraseña, cierra sesión en todos los dispositivos y activa la verificación en dos pasos.**",
+		],
+	});
+}
+
+/**
+ * Aviso a moderación cuando se borró un enlace de estafa de alguien que el
+ * bot no puede silenciar (dueño, administradores o un rol más alto).
+ */
+export function scamUnmutedCard(data: {
+	userId: string;
+	userTag: string;
+	channelId: string;
+	detail: string;
+}): Card {
+	return card({
+		color: COLORS.orange,
+		icon: "trash",
+		title: "Borré un enlace de estafa",
+		body: [
+			field("Autor", `${data.userTag} (<@${data.userId}>)`),
+			field("Canal", `<#${data.channelId}>`),
+			field("Enlace", `\`${data.detail}\``),
+		],
+		footer: [
+			"No lo pude silenciar: tiene más permisos que el bot. Revisa si le robaron la cuenta",
+			timestamp(),
+		],
+	});
+}
+
+/** Apelación de un silencio por estafa, para que la revise un moderador. */
+export function appealReviewCard(data: {
+	guildId: string;
+	caseId: number;
+	userId: string;
+	userTag: string;
+	appeal: string;
+	caseReason: string;
+	detail: string | null;
+	createdAt: Date;
+}): Card {
+	return card({
+		color: COLORS.blurple,
+		icon: "vote",
+		title: `Apelación · Caso #${data.caseId}`,
+		body: [
+			field("Usuario", `${data.userTag} (<@${data.userId}>)`),
+			field("Sanción", `silencio desde ${timestamp(data.createdAt, "R")}`),
+			field("Motivo", data.detail ? `${data.caseReason} (${data.detail})` : data.caseReason),
+			"",
+			"**Lo que dice**",
+			quote(data.appeal, 1000),
+		],
+		rows: [
+			new ActionRow<Button>().setComponents([
+				new Button()
+					.setCustomId(CUSTOM_IDS.scamAppealAccept(data.guildId, data.caseId, data.userId))
+					.setLabel("Quitar silencio")
+					.setStyle(ButtonStyle.Success),
+				new Button()
+					.setCustomId(CUSTOM_IDS.scamAppealReject(data.guildId, data.caseId, data.userId))
+					.setLabel("Mantener")
+					.setStyle(ButtonStyle.Secondary),
+			]),
+		],
+		footer: [timestamp()],
+	});
+}
+
+/** Respuesta al usuario cuando un moderador revisa su apelación. */
+export function appealResultDMCard(data: {
+	accepted: boolean;
+	caseId: number;
+	guildName: string;
+	/** Lo que el moderador le quiso decir, si escribió algo. */
+	response?: string;
+}): Card {
+	const response = data.response?.trim()
+		? ["", "**Respuesta del moderador**", quote(data.response.trim(), 1000)]
+		: [];
+	return data.accepted
+		? card({
+				color: COLORS.green,
+				icon: "success",
+				title: "Te quitamos el silencio",
+				body: [
+					`Un moderador revisó tu apelación del caso #${data.caseId} en ${data.guildName} y la aceptó. Ya puedes volver a escribir.`,
+					...response,
+				],
+			})
+		: card({
+				color: COLORS.red,
+				icon: "error",
+				title: "Tu apelación fue rechazada",
+				body: [
+					`Un moderador revisó tu apelación del caso #${data.caseId} en ${data.guildName} y el silencio sigue.`,
+					...response,
+				],
+			});
+}
+
+/**
+ * Cierra una tarjeta ya enviada: le quita los botones, cambia el color y
+ * agrega una línea con lo que se decidió. Trabaja sobre el JSON del mensaje.
+ */
+export function closeCardJson(
+	components: readonly RawComponent[],
+	line: string,
+	color: number,
+	/** Texto que se agrega antes de la línea, por ejemplo la respuesta del moderador. */
+	extra?: string,
+): RawComponent[] {
+	const strip = (component: RawComponent): RawComponent | null => {
+		if (component.type === ComponentType.ActionRow) return null;
+		if (!component.components) return component;
+		return {
+			...component,
+			components: component.components.map(strip).filter((c): c is RawComponent => c !== null),
+		};
+	};
+	return components
+		.map(strip)
+		.filter((c): c is RawComponent => c !== null)
+		.map((component) =>
+			component.type === ComponentType.Container
+				? {
+						...component,
+						accent_color: color,
+						components: [
+							...(component.components ?? []),
+							...(extra ? [{ type: ComponentType.TextDisplay, content: extra }] : []),
+							{ type: ComponentType.TextDisplay, content: `-# ${line}` },
+						],
+					}
+				: component,
+		);
 }
