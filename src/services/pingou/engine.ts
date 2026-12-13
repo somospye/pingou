@@ -363,7 +363,6 @@ export class PingouService {
 			isDM: m.isDM,
 			situation,
 			hard: looksHard(m.content) || !!m.files?.length,
-			typing: true,
 			images: this.images,
 			files: this.files,
 		});

@@ -28,6 +28,7 @@ import { breaksFor, describeBreaks, isAway } from "@/services/pingou/presence";
 import { persona, serverGuide } from "@/services/pingou/prompts";
 import { isLevel, modelName, settingsFromEnv } from "@/services/pingou/settings";
 import {
+	chatParts,
 	cleanText,
 	dropRepeatedFillers,
 	dropSpeakerPrefix,
@@ -113,6 +114,24 @@ describe("pingou style", () => {
 		expect(
 			repeatedPhrase(`imposible, ${nickname}`, [`ok ${nickname}`], [`llámame ${nickname}`]),
 		).toBeNull();
+	});
+
+	test("splits a reply into chat messages without breaking code or lists", () => {
+		expect(chatParts("hola")).toEqual(["hola"]);
+		expect(chatParts("uno\n\n  dos  \ntres")).toEqual(["uno", "dos", "tres"]);
+		expect(chatParts("mira:\n```py\nprint(1)\n\nprint(2)\n```\nlisto")).toEqual([
+			"mira:",
+			"```py\nprint(1)\n\nprint(2)\n```",
+			"listo",
+		]);
+		expect(chatParts("pasos:\n- uno\n- dos\n1. tres\nfin")).toEqual([
+			"pasos:",
+			"- uno\n- dos\n1. tres",
+			"fin",
+		]);
+		expect(chatParts("usa `x` y ```y``` así")).toEqual(["usa `x` y ```y``` así"]);
+		expect(chatParts("a\nb\nc\nd\ne\nf")).toEqual(["a", "b", "c", "d\ne\nf"]);
+		expect(chatParts("abierto:\n```js\nlet a")).toEqual(["abierto:", "```js\nlet a"]);
 	});
 
 	test("asks to rewrite voseo, foreign characters and echoes", () => {

@@ -4,7 +4,6 @@ import { runAgent } from "@/services/pingou/agent";
 import { LlmError } from "@/services/pingou/llm";
 import { maybeSummarize } from "@/services/pingou/memory";
 import { runTool, type TurnState } from "@/services/pingou/tools";
-import { TypingIndicator } from "@/services/pingou/typing";
 import {
 	callTool,
 	callTools,
@@ -34,7 +33,6 @@ function turnState(h: PingouHarness, channelId: string, refs: TurnState["refs"])
 		repeatWarned: false,
 		sentTexts: [],
 		sentFile: false,
-		typing: new TypingIndicator(h.ctx, h.port, channelId),
 	};
 }
 
@@ -214,41 +212,45 @@ describe("pingou agent rules", () => {
 		expect(h.model.lastPrompt()).toContain("programado en TypeScript");
 	});
 
-	test("keeps typing while it thinks and stops once it sent something", async () => {
-		const before = h.port.typingCount;
-		h.model.agent.push((body) => {
-			void body;
-			h.clock.advance(17_000);
-			return callTool("version_paquete", { ecosistema: "npm", nombre: "react" });
-		});
-		h.model.agent.push((body) => {
-			void body;
-			h.clock.advance(9_000);
-			return callTool("enviar_mensaje", { texto: "no pude ver la versión" });
-		});
+	test("only shows typing once it decided to write", async () => {
+		const from = h.port.events.length;
+		h.model.agent.push(
+			callTool("version_paquete", { ecosistema: "npm", nombre: "react" }),
+			callTool("enviar_mensaje", { texto: "no pude ver la versión" }),
+		);
 		await ask("g-typing", "@Pingou cuál es la última versión de react?");
-		const during = h.port.typingCount - before;
-		expect(during).toBeGreaterThanOrEqual(4);
-		h.clock.advance(30_000);
-		expect(h.port.typingCount - before).toBe(during);
+		// Mientras consulta no "escribe": solo justo antes de mandar
+		expect(h.port.events.slice(from)).toEqual(["typing", "send:no pude ver la versión"]);
+
+		const quiet = h.port.events.length;
+		h.model.agent.push(callTool("quedarse_callado", { motivo: "no era para mí" }));
+		await ask("g-typing", "@Pingou nada, era para leo");
+		h.model.agent.push(callTool("reaccionar", { emoji: "👍" }));
+		await ask("g-typing", "@Pingou gracias");
+		expect(h.port.events.slice(quiet)).toEqual(["react:👍"]);
 	});
 
-	test("typing follows each message and stops when it only has to save something", async () => {
+	test("sends each line as its own message with typing before each one", async () => {
 		const from = h.port.events.length;
 		h.model.agent.push(
 			callTools(
-				["enviar_mensaje", { texto: "uno" }],
+				["enviar_mensaje", { texto: "uno\n\ndos\n```js\nlet a = 1\nlet b = 2\n```" }],
 				["enviar_mensaje", { texto: "y otra cosa que agrego" }],
 			),
 		);
 		await ask("g-sync", "@Pingou qué opinas de rust");
 		expect(h.port.events.slice(from)).toEqual([
 			"typing",
-			"typing",
 			"send:uno",
+			"typing",
+			"send:dos",
+			"typing",
+			"send:```js\nlet a = 1\nlet b = 2\n```",
 			"typing",
 			"send:y otra cosa que agrego",
 		]);
+		const saved = await h.repo.recentMessages("g-sync", 10);
+		expect(saved.filter((m) => m.isBot).map((m) => m.content)).toContain("dos");
 
 		const before = h.port.events.length;
 		h.model.agent.push(
@@ -256,9 +258,8 @@ describe("pingou agent rules", () => {
 			callTool("recordar", { persona: "ana", nota: "rinde un examen de cálculo" }),
 		);
 		await ask("g-sync", "@Pingou el viernes rindo cálculo");
-		const events = h.port.events.slice(before);
-		expect(events.at(-1)).toBe("send:anotado lo de tu examen");
-		expect(events.filter((e) => e === "typing").length).toBe(2);
+		// Después de responder solo guarda la nota: no vuelve a "escribir"
+		expect(h.port.events.slice(before)).toEqual(["typing", "send:anotado lo de tu examen"]);
 	});
 
 	test("does not answer before reading what it asked for", async () => {

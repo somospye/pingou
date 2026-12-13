@@ -17,14 +17,6 @@ function displayName(user: MentionedUser): string {
 	return "username" in user && typeof user.username === "string" ? user.username : "alguien";
 }
 
-function isBotUser(user: MentionedUser): boolean {
-	if ("bot" in user && typeof user.bot === "boolean") return user.bot;
-	if ("user" in user && user.user && typeof user.user === "object" && "bot" in user.user) {
-		return Boolean(user.user.bot);
-	}
-	return false;
-}
-
 /** Texto con la mención al bot como @Pingou y las demás legibles. */
 export function normalizeContent(message: Message, botId: string): string {
 	const names = new Map(message.mentions.users.map((user) => [user.id, displayName(user)]));
@@ -139,7 +131,10 @@ export async function buildIncoming(
 		content,
 		replyToId: message.messageReference?.messageId,
 		mentionsBot: message.mentions.users.some((user) => user.id === botId),
-		mentionsOthers: message.mentions.users.some((user) => user.id !== botId && !isBotUser(user)),
+		// Mencionar a otra persona, a otro bot o a un rol es hablarles a ellos
+		mentionsOthers:
+			message.mentions.users.some((user) => user.id !== botId) ||
+			(message.mentions.roles?.length ?? 0) > 0,
 		isDM,
 		createdAt: message.createdTimestamp,
 		images: attachments.images,

@@ -188,6 +188,46 @@ export function repeatedPhrase(
 	return null;
 }
 
+const LIST_ITEM = /^\s*([-*•]|\d+[.)])\s/;
+
+/**
+ * Un mensaje con saltos de línea, partido como lo mandaría una persona: un
+ * mensaje por línea. Los bloques de código y las listas van enteros, y como
+ * mucho `max` partes (lo que sobra se junta en la última).
+ */
+export function chatParts(text: string, max = 4): string[] {
+	const parts: string[] = [];
+	let code: string[] | null = null;
+	let inList = false;
+	for (const line of text.split("\n")) {
+		if (code) {
+			code.push(line);
+			if (line.includes("```")) {
+				parts.push(code.join("\n"));
+				code = null;
+			}
+			continue;
+		}
+		const fences = line.match(/```/g)?.length ?? 0;
+		if (fences % 2 === 1) {
+			code = [line];
+			inList = false;
+			continue;
+		}
+		if (!line.trim()) {
+			inList = false;
+			continue;
+		}
+		const item = LIST_ITEM.test(line);
+		if (item && inList && parts.length) parts[parts.length - 1] += `\n${line.trimEnd()}`;
+		else parts.push(item ? line.trimEnd() : line.trim());
+		inList = item;
+	}
+	if (code) parts.push(code.join("\n"));
+	if (parts.length <= max) return parts;
+	return [...parts.slice(0, max - 1), parts.slice(max - 1).join("\n")];
+}
+
 /** Estado de los avisos de estilo dentro de un turno. */
 export interface StyleState {
 	allowVos: boolean;

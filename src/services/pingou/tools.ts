@@ -5,6 +5,7 @@ import type { ToolDef } from "./llm";
 import { addNote, TRIVIAL_NOTE } from "./memory";
 import { nowMs, type PingouContext } from "./settings";
 import {
+	chatParts,
 	cleanText,
 	dropRepeatedFillers,
 	dropSpeakerPrefix,
@@ -13,7 +14,6 @@ import {
 	styleIssue,
 } from "./style";
 import type { ChatPort } from "./types";
-import { type TypingIndicator, typingDelay } from "./typing";
 import { findGif, packageVersion, readGithub, readUrl, runCode, searchWeb } from "./web";
 
 /** Estado de un turno del agente, compartido entre las tools. */
@@ -33,8 +33,21 @@ export interface TurnState extends StyleState {
 	/** Lo que mandó en este turno, para saber si cumplió lo que le pidieron. */
 	sentTexts: string[];
 	sentFile: boolean;
-	/** "Escribiendo..." de este turno. */
-	typing: TypingIndicator;
+}
+
+/** Pausa de "escribiendo" antes de un mensaje, según su largo (como alguien que tipea rápido). */
+export function typingDelay(text: string): number {
+	return Math.min(700 + text.length * 30, 6_000);
+}
+
+/**
+ * "Escribiendo..." y después el mensaje. Solo se muestra cuando ya decidió
+ * qué decir: si se queda callado o solo reacciona, nunca aparece.
+ */
+async function typeThen<T>(ctx: PingouContext, s: TurnState, text: string, send: () => Promise<T>) {
+	await s.port.typing(s.channelId).catch(() => {});
+	await ctx.sleep(typingDelay(text));
+	return send();
 }
 
 const MAX_SENDS = 3;
@@ -439,7 +452,7 @@ async function sendMessage(
 	raw: string,
 	replyRef?: number,
 ): Promise<string> {
-	if (s.sentIds.length >= MAX_SENDS) return "Error: ya mandaste suficientes mensajes";
+	if (s.sentTexts.length >= MAX_SENDS) return "Error: ya mandaste suficientes mensajes";
 	const prepared = await prepareText(ctx, s, raw);
 	if ("issue" in prepared) return prepared.issue;
 	const text = prepared.text;
@@ -452,15 +465,15 @@ async function sendMessage(
 	const missed = await newMessages(ctx, s);
 	if (missed) return missed;
 
-	// "Escribiendo..." según el largo del mensaje; el rato que ya se mostró
-	// mientras pensaba cuenta
-	const shown = s.typing.start();
-	await ctx.sleep(Math.max(0, typingDelay(text) - shown));
-
+	// Cada línea sale como un mensaje aparte, con su "escribiendo..." antes,
+	// como alguien que manda varios mensajes cortos seguidos
 	const replyTo = replyRef ? s.refs.get(replyRef)?.id : undefined;
-	const id = await sendAsBot(ctx, s.port, s, text, replyTo);
-	s.typing.sent();
-	s.sentIds.push(id);
+	for (const [i, part] of chatParts(text).entries()) {
+		const id = await typeThen(ctx, s, part, () =>
+			sendAsBot(ctx, s.port, s, part, i === 0 ? replyTo : undefined),
+		);
+		s.sentIds.push(id);
+	}
 	s.sentTexts.push(text);
 	return "enviado";
 }
@@ -580,11 +593,11 @@ async function sendFile(
 		if ("issue" in prepared) return prepared.issue;
 		caption = prepared.text;
 	}
-	const shown = s.typing.start();
-	await ctx.sleep(Math.max(0, typingDelay(caption) - shown));
 	const fileName = name.replace(/[^\w.-]/g, "_").slice(0, 60);
-	const id = await s.port.sendFile(s.channelId, fileName, content, caption);
-	s.typing.sent();
+	const sendFileNow = s.port.sendFile.bind(s.port);
+	const id = await typeThen(ctx, s, caption, () =>
+		sendFileNow(s.channelId, fileName, content, caption),
+	);
 	// En el historial queda como un mensaje suyo, para que sepa que lo mandó
 	await ctx.repo.saveMessage({
 		id,

@@ -239,6 +239,19 @@ describe("pingou discord messages", () => {
 		expect(result?.thread).toBeUndefined();
 	});
 
+	test("mentioning another person, a bot or a role is talking to them", async () => {
+		const client = new FakeClient({ thread: false }).asClient();
+		const build = (mentions: Record<string, unknown>) =>
+			buildIncoming(message({ content: "oye como vas?", mentions }) as never, client, deps);
+		expect(
+			(await build({ users: [{ id: "otro-bot", username: "Selfection", bot: true }] }))
+				?.mentionsOthers,
+		).toBe(true);
+		expect((await build({ users: [], roles: ["123456789012345678"] }))?.mentionsOthers).toBe(true);
+		expect((await build({ users: [{ id: BOT }] }))?.mentionsOthers).toBe(false);
+		expect((await build({ users: [] }))?.mentionsOthers).toBe(false);
+	});
+
 	test("detects forum posts and empty messages", async () => {
 		const forum = await buildIncoming(
 			message({ content: "duda" }) as never,

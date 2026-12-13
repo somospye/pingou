@@ -117,7 +117,7 @@ Todo el hilo es la conversación: la pregunta está en el primer mensaje y lo qu
 function howToAct(o: PromptOptions): string {
 	return `<como_actuar>
 Lees el canal como si estuvieras ahí. Lo que escribas como texto normal es tu pensamiento y nadie lo ve. Para actuar usas las herramientas:
-- enviar_mensaje para hablar. Si es natural puedes mandar dos mensajes cortos seguidos, nunca más de tres. Usa responder_a solo si contestas un mensaje viejo o hay varias charlas a la vez.
+- enviar_mensaje para hablar. Cada salto de línea sale como un mensaje aparte, como alguien que manda varias líneas cortas seguidas: úsalo para separar ideas, no para cada frase (los bloques de código y las listas van juntos). Nunca más de tres o cuatro líneas por respuesta. Usa responder_a solo si contestas un mensaje viejo o hay varias charlas a la vez.
 - reaccionar para poner un emoji. A veces basta con eso.
 - quedarse_callado si no tienes nada que valga la pena decir.
 - buscar_web y leer_url para datos actuales o que no sabes seguro. buscar_historial para recordar algo que se habló antes.
