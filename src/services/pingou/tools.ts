@@ -147,7 +147,7 @@ export const TOOLS: ToolDef[] = [
 	),
 	tool(
 		"version_paquete",
-		"Versión actual exacta de un paquete, lenguaje o programa, desde la fuente oficial. Úsala antes de afirmar cuál es la última versión de algo.",
+		"Versión actual exacta de un paquete, lenguaje o programa, desde la fuente oficial. Úsala antes de afirmar cuál es la última versión de algo. Para saber qué trae una versión, después lee sus release notes o el changelog (leer_url o buscar_web).",
 		{
 			ecosistema: {
 				type: "string",
@@ -421,7 +421,12 @@ async function prepareText(
 	const cleaned = cleanText(dropSpeakerPrefix(raw, speakers), ctx.settings.botName);
 	const { text } = dropRepeatedFillers(cleaned, own.anywhere, people);
 	if (!text) return { issue: "Error: mensaje vacío" };
-	const issue = styleIssue(text, s, own.here);
+	const issue = styleIssue(
+		text,
+		s,
+		own.here,
+		[...s.refs.values()].filter((m) => !m.isBot).map((m) => m.content),
+	);
 	return issue ? { issue } : { text };
 }
 

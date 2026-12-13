@@ -156,19 +156,34 @@ function wordsOf(text: string): string[] {
 		.filter(Boolean);
 }
 
-/** Cinco palabras seguidas que ya dijo en sus últimos mensajes del canal. */
-export function repeatedPhrase(text: string, recentOwn: string[]): string | null {
+function phrasesOf(messages: string[]): Set<string> {
+	const phrases = new Set<string>();
+	for (const message of messages) {
+		const w = wordsOf(message);
+		for (let i = 0; i + PHRASE_WORDS <= w.length; i++) {
+			phrases.add(w.slice(i, i + PHRASE_WORDS).join(" "));
+		}
+	}
+	return phrases;
+}
+
+/**
+ * Cinco palabras seguidas que ya dijo en sus últimos mensajes del canal. Lo
+ * que la gente misma dijo en la charla no cuenta: repetir el apodo que le
+ * pidieron o el nombre de un error es normal, no un tic de bot.
+ */
+export function repeatedPhrase(
+	text: string,
+	recentOwn: string[],
+	saidByPeople: string[] = [],
+): string | null {
 	const words = wordsOf(text);
 	if (words.length < PHRASE_WORDS) return null;
-	const said = new Set<string>();
-	for (const message of recentOwn) {
-		const w = wordsOf(message);
-		for (let i = 0; i + PHRASE_WORDS <= w.length; i++)
-			said.add(w.slice(i, i + PHRASE_WORDS).join(" "));
-	}
+	const said = phrasesOf(recentOwn);
+	const theirs = phrasesOf(saidByPeople);
 	for (let i = 0; i + PHRASE_WORDS <= words.length; i++) {
 		const phrase = words.slice(i, i + PHRASE_WORDS).join(" ");
-		if (said.has(phrase)) return phrase;
+		if (said.has(phrase) && !theirs.has(phrase)) return phrase;
 	}
 	return null;
 }
@@ -188,6 +203,7 @@ export function styleIssue(
 	text: string,
 	state: StyleState,
 	recentInChannel: string[],
+	saidByPeople: string[] = [],
 ): string | null {
 	// El modelo tiende a hablar de vos: si nadie en la charla lo usa, que lo reescriba
 	const vos = text.match(VOSEO);
@@ -202,10 +218,10 @@ export function styleIssue(
 		return `No se envió: se te colaron caracteres de otro idioma (${foreign.join(" ")}). Reescribe el mensaje en español.`;
 	}
 	// Repetir tal cual una frase suya de hace un rato suena a bot (una vez por turno)
-	const echo = state.repeatWarned ? null : repeatedPhrase(text, recentInChannel);
+	const echo = state.repeatWarned ? null : repeatedPhrase(text, recentInChannel, saidByPeople);
 	if (echo) {
 		state.repeatWarned = true;
-		return `No se envió: repetiste tal cual algo que ya dijiste hace poco ("${echo}"). Dilo con otras palabras o no lo repitas.`;
+		return `No se envió: repetiste tal cual algo que ya dijiste hace poco ("${echo}"). Vuelve a mandar el mensaje completo diciéndolo con otras palabras (no mandes solo una parte).`;
 	}
 	return null;
 }

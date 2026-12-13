@@ -26,7 +26,7 @@ import {
 import { fileText, isAudio, isPdf, isTextFile, transcribe } from "@/services/pingou/media";
 import { breaksFor, describeBreaks, isAway } from "@/services/pingou/presence";
 import { persona, serverGuide } from "@/services/pingou/prompts";
-import { isLevel, settingsFromEnv } from "@/services/pingou/settings";
+import { isLevel, modelName, settingsFromEnv } from "@/services/pingou/settings";
 import {
 	cleanText,
 	dropRepeatedFillers,
@@ -106,6 +106,13 @@ describe("pingou style", () => {
 		).toBe("funciona en mi máquina no");
 		expect(repeatedPhrase("```a b c d e```", ["a b c d e"])).toBeNull();
 		expect(repeatedPhrase("corto", [])).toBeNull();
+		const nickname = "el usuario más exitoso del server";
+		expect(repeatedPhrase(`imposible, ${nickname}`, [`ok ${nickname}`])).toBe(
+			"el usuario más exitoso del",
+		);
+		expect(
+			repeatedPhrase(`imposible, ${nickname}`, [`ok ${nickname}`], [`llámame ${nickname}`]),
+		).toBeNull();
 	});
 
 	test("asks to rewrite voseo, foreign characters and echoes", () => {
@@ -227,6 +234,8 @@ describe("pingou voice", () => {
 
 	test("persona and guide use the bot name", () => {
 		expect(persona("Pingu")).toContain("Eres Pingu");
+		expect(persona("Pingu", "GLM 5.3 Flash")).toContain("piensas con GLM 5.3 Flash");
+		expect(persona("Pingu")).toContain("piensas con un modelo de lenguaje");
 		expect(serverGuide("Pingu")).toContain("Pingu no lee los hilos");
 	});
 });
@@ -465,6 +474,8 @@ describe("pingou settings and links", () => {
 		expect(settings.aliases).toContain("pinguinito");
 		expect(settings.aliases).not.toContain("pi");
 		expect(settings.groqKey).toBe("g");
+		expect(settings.modelName).toBe("GLM 5.3 Flash");
+		expect(modelName("google/gemma-4-26b-a4b-it")).toBe("Gemma 4 26b A4b IT");
 		expect(isLevel("medio")).toBe(true);
 		expect(isLevel("extremo")).toBe(false);
 	});

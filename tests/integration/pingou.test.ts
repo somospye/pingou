@@ -194,6 +194,43 @@ describe("pingou agent rules", () => {
 		expect(h.model.lastPrompt()).toContain("Respeto");
 	});
 
+	test("saves a nickname as something about the person, even if it names the server", async () => {
+		h.model.agent.push(
+			callTool("enviar_mensaje", { texto: "ok, crack" }),
+			callTools(
+				["recordar", { persona: "ana", nota: "quiere que le digan el crack del server" }],
+				["enviar_mensaje", { texto: "anotado, crack del server" }],
+			),
+		);
+		await ask("g-nick", "@Pingou de ahora en adelante llámame el crack del server");
+		expect(h.port.sent.filter((s) => s.channelId === "g-nick").map((s) => s.text)).toEqual([
+			"anotado, crack del server",
+		]);
+		const notes = await h.repo.userNotes("user-ana", false);
+		expect(notes.some((n) => n.text.includes("crack del server"))).toBe(true);
+		expect(h.model.lastPrompt()).toContain("responde las dos");
+		expect(h.model.lastPrompt()).toContain("programado en TypeScript");
+	});
+
+	test("keeps typing while it thinks and stops once it sent something", async () => {
+		const before = h.port.typingCount;
+		h.model.agent.push((body) => {
+			void body;
+			h.clock.advance(17_000);
+			return callTool("version_paquete", { ecosistema: "npm", nombre: "react" });
+		});
+		h.model.agent.push((body) => {
+			void body;
+			h.clock.advance(9_000);
+			return callTool("enviar_mensaje", { texto: "no pude ver la versión" });
+		});
+		await ask("g-typing", "@Pingou cuál es la última versión de react?");
+		const during = h.port.typingCount - before;
+		expect(during).toBeGreaterThanOrEqual(4);
+		h.clock.advance(30_000);
+		expect(h.port.typingCount - before).toBe(during);
+	});
+
 	test("does not answer before reading what it asked for", async () => {
 		h.model.agent.push(
 			callTools(

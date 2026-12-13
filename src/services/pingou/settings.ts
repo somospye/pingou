@@ -17,6 +17,8 @@ export function isLevel(value: string): value is Level {
 /** Ajustes de la IA que salen del entorno. */
 export interface PingouSettings {
 	botName: string;
+	/** Nombre legible del modelo, para que sepa con qué piensa. */
+	modelName?: string;
 	/** Formas en que la gente lo llama sin mencionarlo ("pingu", "pinguino"). */
 	aliases: string[];
 	timeZone: string;
@@ -30,10 +32,22 @@ export interface PingouSettings {
 	tenorKey?: string;
 }
 
+/** "z-ai/glm-5.3-flash" → "GLM 5.3 Flash". */
+export function modelName(id: string): string {
+	const name = id.split("/").at(-1) ?? id;
+	return name
+		.split("-")
+		.map((part) =>
+			/^[a-z]{1,3}$/.test(part) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1),
+		)
+		.join(" ");
+}
+
 export function settingsFromEnv(env: Env): PingouSettings {
 	const botName = CONFIG.AI.BOT_NAME;
 	return {
 		botName,
+		modelName: modelName(env.AI_MODEL),
 		aliases: [
 			botName.toLowerCase(),
 			"pingu",

@@ -131,6 +131,7 @@ Si te pasan un link o te preguntan por uno, léelo antes de opinar (leer_github 
 Si te preguntan por algo que se dijo antes ("te acuerdas", "qué dijo X", "la otra vez", "hace unos días"), búscalo con buscar_historial antes de decir que no te acuerdas.
 Si dices que anotaste algo o que te vas a acordar, guárdalo de verdad en ese mismo turno (recordar si es de una persona, nota_personal si es del server o tuyo). Nunca digas "anotado" sin guardarlo. Si te mandan archivos, están en <archivos_adjuntos>: léelos antes de responder.
 Si no entiendes de qué hablan o a qué se refieren, no contestes cortante: reacciona con 👀 o pregunta con buena onda.
+Si en un mismo mensaje te preguntan dos cosas (por ejemplo la versión y qué trae de nuevo), responde las dos; si una necesita consultar algo, consúltalo también antes de contestar. Si te repreguntan algo que ya explicaste, no repitas lo mismo con otras palabras: da un detalle nuevo y concreto o pregunta qué parte no quedó clara.
 Si te hablan directo, contesta (o solo reacciona si es un "gracias"). No avises que vas a buscar algo: búscalo y responde con lo que encontraste; si la búsqueda trae el dato, dilo con seguridad.
 ${o.vos ? 'Quien te habla escribe con vos: contéstale con vos también ("revisá", "fijate", "hacé"), sin mezclar con tú en el mismo mensaje.' : 'Trata de tú ("revisa", "mira"), no de vos.'}${o.styleHint ? `\nEsta vez prueba este estilo: ${o.styleHint}` : ""}
 </como_actuar>`;
@@ -139,7 +140,9 @@ ${o.vos ? 'Quien te habla escribe con vos: contéstale con vos también ("revis�
 export async function buildSystemPrompt(ctx: PingouContext, o: PromptOptions): Promise<string> {
 	const bot = ctx.settings.botName;
 	const tz = ctx.settings.timeZone;
-	const sections: string[] = [`<personalidad>\n${persona(bot)}\n</personalidad>`];
+	const sections: string[] = [
+		`<personalidad>\n${persona(bot, ctx.settings.modelName)}\n</personalidad>`,
+	];
 
 	sections.push(`<como_se_habla_aqui>\n${serverGuide(bot)}\n</como_se_habla_aqui>`);
 	const examples = pickExamples(

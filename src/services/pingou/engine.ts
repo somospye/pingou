@@ -356,6 +356,7 @@ export class PingouService {
 
 		await port.typing(m.channelId).catch(() => {});
 		const rows = await ctx.repo.recentMessages(m.channelId, 10);
+		const startedAt = nowMs(ctx);
 		const result = await runAgent(ctx, {
 			port,
 			channelId: m.channelId,
@@ -363,9 +364,21 @@ export class PingouService {
 			isDM: m.isDM,
 			situation,
 			hard: looksHard(m.content) || !!m.files?.length,
+			typing: true,
 			images: this.images,
 			files: this.files,
 		});
+		// Sin texto de nadie: solo qué hizo, cuánto tardó y con qué herramientas
+		ctx.logger.info(
+			{
+				channelId: m.channelId,
+				action: result.action,
+				steps: result.steps,
+				tools: result.toolsUsed,
+				ms: nowMs(ctx) - startedAt,
+			},
+			"pingou answered",
+		);
 		if (result.action !== "silence") {
 			await ctx.repo.updateChannel(m.channelId, { lastSpokeAt: nowMs(ctx) });
 		}

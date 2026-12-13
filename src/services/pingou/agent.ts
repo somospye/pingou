@@ -22,7 +22,10 @@ const RESOURCE =
 	/\b(curso|cursos|libro|libros|tutorial|tutoriales|recurso|recursos|documentaci[oó]n|canal de youtube|youtuber|bootcamp|roadmap|p[aá]gina para|sitio para|web para|para aprender)\b/i;
 // Le piden que se acuerde de algo
 const ASKS_MEMORY =
-	/(acu[eé]rdate|recuerda que|no te olvides|anota que|ten en cuenta que|desde hoy)/i;
+	/(acu[eé]rdate|recuerda que|no te olvides|anota que|ten en cuenta que|desde hoy|de ahora en adelante|a partir de ahora|desde ahora)/i;
+// Le piden que lo llame de cierta forma: es algo de esa persona, aunque nombre al server
+const ASKS_NICKNAME =
+	/(?<!\p{L})(ll[aá]m[ae]me|ap[oó]d[ae]me|(dime|decime)\s+as[ií])(?!\p{L})|(?<!\p{L})(dime|decime)\s+["«]/iu;
 // ...y es algo del server, no de quien lo dice
 const SERVER_WIDE =
 	/(server|servidor|chiste interno|en este (canal|grupo)|aqu[ií] (todos|odiamos|amamos|somos|nadie|no)|ac[aá] (todos|odiamos|amamos|somos|nadie|no)|todos (aqu[ií]|ac[aá]))/i;
@@ -56,8 +59,14 @@ export const GATES: Array<{ when: (text: string) => boolean; tools: string[]; sa
 		say: "No se envió: te preguntaron por algo que se dijo antes. Búscalo primero con buscar_historial y responde con lo que encuentres.",
 	},
 	{
+		// Le piden que lo llame de cierta forma
+		when: (t) => ASKS_NICKNAME.test(t),
+		tools: ["recordar"],
+		say: "No se envió: te pidieron que los llames de cierta forma. Guárdalo primero con recordar (es algo de esa persona, no del server) y después responde.",
+	},
+	{
 		// Le piden que se acuerde de algo del server (chiste interno, costumbre)
-		when: (t) => ASKS_MEMORY.test(t) && SERVER_WIDE.test(t),
+		when: (t) => ASKS_MEMORY.test(t) && SERVER_WIDE.test(t) && !ASKS_NICKNAME.test(t),
 		tools: ["nota_personal"],
 		say: "No se envió: te pidieron que te acuerdes de algo del server, no de una persona. Guárdalo primero con nota_personal y después responde.",
 	},
@@ -126,6 +135,8 @@ export interface AgentRequest {
 	styleHint?: string;
 	/** Preguntas difíciles: más tiempo para pensar. */
 	hard?: boolean;
+	/** Le hablaron: muestra "escribiendo..." mientras piensa, hasta que mande algo. */
+	typing?: boolean;
 	/** Imágenes de los últimos mensajes: id del mensaje → data URLs. */
 	images?: Map<string, string[]>;
 	/** Archivos de texto de los últimos mensajes: id del mensaje → archivos. */
@@ -143,6 +154,8 @@ export interface AgentResult {
 	sentIds: string[];
 	reactedTo: string | null;
 	model: string | null;
+	/** Llamadas al modelo en el turno. */
+	steps: number;
 	toolsUsed: string[];
 	/** Cada llamada a una tool con lo que devolvió (para pruebas). */
 	calls: ToolCallLog[];
@@ -266,147 +279,161 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 	let memoryReminded = false;
 	let answerReminded = false;
 	let retriedAfterError = false;
+	let steps = 0;
+	// Discord muestra "escribiendo..." unos 10 s: mientras piensa se renueva, así
+	// nadie cree que lo ignoró. Se corta en cuanto manda algo.
+	const keepTyping = req.typing
+		? ctx.clock.setInterval(() => {
+				if (!state.sentIds.length) void req.port.typing(req.channelId).catch(() => {});
+			}, 8_000)
+		: null;
 
-	for (let step = 0; step < CONFIG.AI.MAX_STEPS; step++) {
-		// En el último paso solo puede actuar: hablar, reaccionar o callarse
-		const lastStep = step === CONFIG.AI.MAX_STEPS - 1;
-		if (lastStep && state.toolsUsed.some((t) => INFO_TOOLS.has(t))) {
-			messages.push({
-				role: "user",
-				content:
-					"(Ya buscaste suficiente. Responde ahora con lo que tienes, aunque sea incompleto, o quédate callado.)",
-			});
-		}
-		let response: Awaited<ReturnType<LlmClient["complete"]>>;
-		try {
-			response = await llm.complete(chain, {
-				messages,
-				tools: toolsFor(ctx, req.port, lastStep),
-				maxTokens: 3000,
-				temperature: 0.8,
-			});
-		} catch (error) {
-			// Si todavía no dijo nada (o el código prometido no salió), espera un
-			// poco y prueba otra vez: tarde es mejor que dejar a alguien esperando
-			const nothingDone = !state.sentIds.length && !state.reactedTo && !state.silent;
-			const codePending =
-				codeReminded && !state.sentFile && !state.sentTexts.some((t) => t.includes("```"));
-			if ((nothingDone || codePending) && !retriedAfterError) {
-				retriedAfterError = true;
-				ctx.logger.warn({ error: shortError(error) }, "agent model failed, retrying in 20s");
-				await ctx.sleep(20_000);
-				await req.port.typing(req.channelId).catch(() => {});
-				step--;
-				continue;
+	try {
+		for (let step = 0; step < CONFIG.AI.MAX_STEPS; step++) {
+			// En el último paso solo puede actuar: hablar, reaccionar o callarse
+			const lastStep = step === CONFIG.AI.MAX_STEPS - 1;
+			if (lastStep && state.toolsUsed.some((t) => INFO_TOOLS.has(t))) {
+				messages.push({
+					role: "user",
+					content:
+						"(Ya buscaste suficiente. Responde ahora con lo que tienes, aunque sea incompleto, o quédate callado.)",
+				});
 			}
-			ctx.logger.warn({ error: shortError(error) }, "agent turn could not finish");
-			break;
-		}
-		model = response.model;
-		const message = response.message;
-		const calls = (message.tool_calls ?? []).filter((call) => call.type === "function");
-
-		if (!calls.length) {
-			// Escribió texto sin usar enviar_mensaje: si todavía no hizo nada, se
-			// toma como su mensaje (con tool_choice "auto" pasa a veces)
-			const said = message.content?.trim() ?? "";
-			const didSomething = state.sentIds.length || state.reactedTo || state.silent;
-			if (said && !didSomething && !/^paso\.?$/i.test(said)) {
-				const args = JSON.stringify({ texto: said });
-				const result = await runTool(ctx, "enviar_mensaje", args, state);
-				toolCalls.push({ name: "enviar_mensaje", args, result });
-				if (result.startsWith("No se envió")) {
-					messages.push({ role: "assistant", content: said });
-					messages.push({ role: "user", content: result });
+			let response: Awaited<ReturnType<LlmClient["complete"]>>;
+			steps++;
+			try {
+				response = await llm.complete(chain, {
+					messages,
+					tools: toolsFor(ctx, req.port, lastStep),
+					maxTokens: 3000,
+					temperature: 0.8,
+				});
+			} catch (error) {
+				// Si todavía no dijo nada (o el código prometido no salió), espera un
+				// poco y prueba otra vez: tarde es mejor que dejar a alguien esperando
+				const nothingDone = !state.sentIds.length && !state.reactedTo && !state.silent;
+				const codePending =
+					codeReminded && !state.sentFile && !state.sentTexts.some((t) => t.includes("```"));
+				if ((nothingDone || codePending) && !retriedAfterError) {
+					retriedAfterError = true;
+					ctx.logger.warn({ error: shortError(error) }, "agent model failed, retrying in 20s");
+					await ctx.sleep(20_000);
+					await req.port.typing(req.channelId).catch(() => {});
+					step--;
 					continue;
 				}
+				ctx.logger.warn({ error: shortError(error) }, "agent turn could not finish");
+				break;
 			}
-			break;
-		}
+			model = response.model;
+			const message = response.message;
+			const calls = (message.tool_calls ?? []).filter((call) => call.type === "function");
 
-		messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls });
-		// Si en la misma tanda pide información y además habla, primero tiene que
-		// leer lo que consultó: si no, responde antes de saber
-		const asksInfo = calls.some((call) => INFO_TOOLS.has(call.function.name));
-		const usedNow = new Set([...state.toolsUsed, ...calls.map((call) => call.function.name)]);
-		// Si algo que quiso enviar se frenó (estilo, gate), tiene que poder corregirlo
-		let rejected = false;
-		for (const call of calls) {
-			const name = call.function.name;
-			// Le pidieron algo que necesita una herramienta y quiere responder sin usarla
-			const gateIndex =
-				FINAL_TOOLS.has(name) && lastHuman
-					? GATES.findIndex(
-							(gate, i) =>
-								!gated.has(i) &&
-								gate.tools.some((t) => available.has(t)) &&
-								gate.when(lastHuman.content) &&
-								!gate.tools.some((t) => usedNow.has(t)),
-						)
-					: -1;
-			const gate = GATES[gateIndex];
-			if (gate) {
-				gated.add(gateIndex);
-				messages.push({ role: "tool", tool_call_id: call.id, content: gate.say });
-				rejected = true;
-				continue;
+			if (!calls.length) {
+				// Escribió texto sin usar enviar_mensaje: si todavía no hizo nada, se
+				// toma como su mensaje (con tool_choice "auto" pasa a veces)
+				const said = message.content?.trim() ?? "";
+				const didSomething = state.sentIds.length || state.reactedTo || state.silent;
+				if (said && !didSomething && !/^paso\.?$/i.test(said)) {
+					const args = JSON.stringify({ texto: said });
+					const result = await runTool(ctx, "enviar_mensaje", args, state);
+					toolCalls.push({ name: "enviar_mensaje", args, result });
+					if (result.startsWith("No se envió")) {
+						messages.push({ role: "assistant", content: said });
+						messages.push({ role: "user", content: result });
+						continue;
+					}
+				}
+				break;
 			}
-			if (asksInfo && FINAL_TOOLS.has(name) && name !== "quedarse_callado") {
+
+			messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls });
+			// Si en la misma tanda pide información y además habla, primero tiene que
+			// leer lo que consultó: si no, responde antes de saber
+			const asksInfo = calls.some((call) => INFO_TOOLS.has(call.function.name));
+			const usedNow = new Set([...state.toolsUsed, ...calls.map((call) => call.function.name)]);
+			// Si algo que quiso enviar se frenó (estilo, gate), tiene que poder corregirlo
+			let rejected = false;
+			for (const call of calls) {
+				const name = call.function.name;
+				// Le pidieron algo que necesita una herramienta y quiere responder sin usarla
+				const gateIndex =
+					FINAL_TOOLS.has(name) && lastHuman
+						? GATES.findIndex(
+								(gate, i) =>
+									!gated.has(i) &&
+									gate.tools.some((t) => available.has(t)) &&
+									gate.when(lastHuman.content) &&
+									!gate.tools.some((t) => usedNow.has(t)),
+							)
+						: -1;
+				const gate = GATES[gateIndex];
+				if (gate) {
+					gated.add(gateIndex);
+					messages.push({ role: "tool", tool_call_id: call.id, content: gate.say });
+					rejected = true;
+					continue;
+				}
+				if (asksInfo && FINAL_TOOLS.has(name) && name !== "quedarse_callado") {
+					messages.push({
+						role: "tool",
+						tool_call_id: call.id,
+						content:
+							"No se envió: primero lee el resultado de lo que consultaste y responde después con eso.",
+					});
+					continue;
+				}
+				const result = await runTool(ctx, name, call.function.arguments, state);
+				if (FINAL_TOOLS.has(name) && result.startsWith("No se envió")) rejected = true;
+				toolCalls.push({ name, args: call.function.arguments, result });
+				ctx.logger.debug({ tool: name, ok: !result.startsWith("Error") }, "agent tool");
+				messages.push({ role: "tool", tool_call_id: call.id, content: result });
+			}
+
+			// Si ya actuó y no pidió información que tenga que leer, el turno terminó
+			const acted = calls.some((call) => FINAL_TOOLS.has(call.function.name));
+			const needsToRead = calls.some((call) => INFO_TOOLS.has(call.function.name));
+			const didSomething = state.sentIds.length || state.reactedTo || state.silent;
+			const done = acted && !needsToRead;
+			// Le pidieron código y solo habló: se lo recuerda una vez antes de cerrar
+			const sentCode = state.sentFile || state.sentTexts.some((t) => t.includes("```"));
+			if (done && didSomething && codeRequested && !sentCode && !codeReminded && !state.silent) {
+				codeReminded = true;
 				messages.push({
-					role: "tool",
-					tool_call_id: call.id,
+					role: "user",
 					content:
-						"No se envió: primero lee el resultado de lo que consultaste y responde después con eso.",
+						"(Te pidieron código y todavía no lo mandaste. Mándalo ahora: si es largo, con enviar_archivo; si es corto, en un bloque de código. No vuelvas a explicar lo que vas a hacer.)",
 				});
 				continue;
 			}
-			const result = await runTool(ctx, name, call.function.arguments, state);
-			if (FINAL_TOOLS.has(name) && result.startsWith("No se envió")) rejected = true;
-			toolCalls.push({ name, args: call.function.arguments, result });
-			ctx.logger.debug({ tool: name, ok: !result.startsWith("Error") }, "agent tool");
-			messages.push({ role: "tool", tool_call_id: call.id, content: result });
+			// Dijo que anotó o que se va a acordar pero no guardó nada: que lo guarde
+			const claimsMemory = state.sentTexts.some((t) => CLAIMS_MEMORY.test(t));
+			const saved =
+				state.toolsUsed.includes("recordar") || state.toolsUsed.includes("nota_personal");
+			if (done && claimsMemory && !saved && !memoryReminded) {
+				memoryReminded = true;
+				messages.push({
+					role: "user",
+					content:
+						"(Dijiste que lo anotaste o que te vas a acordar, pero no lo guardaste. Guárdalo ahora con recordar o nota_personal, sin volver a escribir en el chat.)",
+				});
+				continue;
+			}
+			// Consultó algo para una pregunta y cerró sin escribir: que responda
+			const consulted = state.toolsUsed.some((t) => INFO_TOOLS.has(t));
+			if (done && asked && consulted && !state.sentIds.length && !answerReminded) {
+				answerReminded = true;
+				messages.push({
+					role: "user",
+					content:
+						"(Te hicieron una pregunta y consultaste, pero todavía no respondiste nada en el chat. Responde ahora con lo que encontraste.)",
+				});
+				continue;
+			}
+			if (done && didSomething && !rejected) break;
 		}
-
-		// Si ya actuó y no pidió información que tenga que leer, el turno terminó
-		const acted = calls.some((call) => FINAL_TOOLS.has(call.function.name));
-		const needsToRead = calls.some((call) => INFO_TOOLS.has(call.function.name));
-		const didSomething = state.sentIds.length || state.reactedTo || state.silent;
-		const done = acted && !needsToRead;
-		// Le pidieron código y solo habló: se lo recuerda una vez antes de cerrar
-		const sentCode = state.sentFile || state.sentTexts.some((t) => t.includes("```"));
-		if (done && didSomething && codeRequested && !sentCode && !codeReminded && !state.silent) {
-			codeReminded = true;
-			messages.push({
-				role: "user",
-				content:
-					"(Te pidieron código y todavía no lo mandaste. Mándalo ahora: si es largo, con enviar_archivo; si es corto, en un bloque de código. No vuelvas a explicar lo que vas a hacer.)",
-			});
-			continue;
-		}
-		// Dijo que anotó o que se va a acordar pero no guardó nada: que lo guarde
-		const claimsMemory = state.sentTexts.some((t) => CLAIMS_MEMORY.test(t));
-		const saved = state.toolsUsed.includes("recordar") || state.toolsUsed.includes("nota_personal");
-		if (done && claimsMemory && !saved && !memoryReminded) {
-			memoryReminded = true;
-			messages.push({
-				role: "user",
-				content:
-					"(Dijiste que lo anotaste o que te vas a acordar, pero no lo guardaste. Guárdalo ahora con recordar o nota_personal, sin volver a escribir en el chat.)",
-			});
-			continue;
-		}
-		// Consultó algo para una pregunta y cerró sin escribir: que responda
-		const consulted = state.toolsUsed.some((t) => INFO_TOOLS.has(t));
-		if (done && asked && consulted && !state.sentIds.length && !answerReminded) {
-			answerReminded = true;
-			messages.push({
-				role: "user",
-				content:
-					"(Te hicieron una pregunta y consultaste, pero todavía no respondiste nada en el chat. Responde ahora con lo que encontraste.)",
-			});
-			continue;
-		}
-		if (done && didSomething && !rejected) break;
+	} finally {
+		if (keepTyping) ctx.clock.clearInterval(keepTyping);
 	}
 
 	// Contó algo personal importante y el modelo no lo guardó: se guarda tal cual
@@ -432,6 +459,7 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 		sentIds: state.sentIds,
 		reactedTo: state.reactedTo,
 		model,
+		steps,
 		toolsUsed: state.toolsUsed,
 		calls: toolCalls,
 	};
