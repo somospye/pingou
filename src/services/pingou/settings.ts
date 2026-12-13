@@ -54,6 +54,7 @@ export function settingsFromEnv(env: Env): PingouSettings {
 			"pingüino",
 			"pinguino",
 			"pingo",
+			"pinguo",
 			...(env.AI_BOT_ALIASES ?? []).map((alias) => alias.toLowerCase()),
 		].filter((alias) => alias.length >= 4),
 		timeZone: env.AI_TIMEZONE,

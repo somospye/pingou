@@ -3,6 +3,8 @@ import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { getRuntime } from "@/core/container";
 import { forumThreadCard } from "@/discord/cards";
+import { buildIncoming } from "@/discord/pingouMessages";
+import { transcribe } from "@/services/pingou/media";
 import { classifyPost } from "@/utils/postQuality";
 
 const processed = new Set<string>();
@@ -23,11 +25,7 @@ export default createEvent({
 		const ownerId = thread.ownerId ?? "0";
 		const starter = await client.messages.fetch(thread.id, thread.id).catch(() => null);
 		const isVague = classifyPost({ title: thread.name, body: starter?.content ?? "" }) === "vague";
-		const lines = [
-			`## ¡Hola, <@${ownerId}>!`,
-			"Alguien de la comunidad te va a ayudar pronto.",
-			`-# Mientras tanto, puedes mencionarme (<@${client.me.id}>) con tu duda y te respondo.`,
-		];
+		const lines = [`## Hola, <@${ownerId}>`, "Alguien ya te atenderá."];
 		if (isVague)
 			lines.push("-# Si puedes, agrega más detalles al post: así es más fácil que te ayuden.");
 
@@ -48,6 +46,33 @@ export default createEvent({
 				allowed_mentions: { parse: [] },
 			})
 			.catch((error) => getRuntime().logger.error({ error }, "failed to send forum welcome"));
+
+		// Pingou lee el post (título, mensaje, imágenes y archivos) y contesta abajo
+		const runtime = getRuntime();
+		if (starter && runtime.pingou.enabled) {
+			void buildIncoming(starter, client, {
+				fetcher: fetch,
+				transcribe: (name, data) => transcribe(runtime.pingouContext, name, data),
+			})
+				.then((incoming) =>
+					runtime.pingou.answerNewPost(
+						incoming ?? {
+							id: starter.id,
+							channelId: thread.id,
+							channelName: thread.name,
+							guildId: thread.guildId,
+							authorId: ownerId,
+							authorName: starter.author?.username ?? "alguien",
+							content: "",
+							mentionsBot: false,
+							isDM: false,
+							createdAt: Date.now(),
+						},
+						thread.name,
+					),
+				)
+				.catch((error) => runtime.logger.error({ error }, "pingou failed to answer forum post"));
+		}
 
 		if (!CONFIG.CHANNELS.CHAT_PROGRAMADORES) return;
 		await getRuntime()

@@ -7,7 +7,7 @@ import { FakeClock } from "@/core/clock";
 import { silentLogger } from "@/core/logger";
 import { isSafePublicUrl } from "@/core/security/links";
 import type { MessageRow } from "@/repositories/pingouRepository";
-import { calledByName, mentionRule, structured, threadRule } from "@/services/pingou/addressing";
+import { calledByName, structured, threadRule } from "@/services/pingou/addressing";
 import { toolsWrittenAsText } from "@/services/pingou/agent";
 import {
 	dueFromDayHour,
@@ -264,18 +264,9 @@ describe("pingou addressing rules", () => {
 	test("recognizes the bot name and nicknames", () => {
 		expect(calledByName("oye pingu", ALIASES)).toBe(true);
 		expect(calledByName("pinguo ayuda", ALIASES)).toBe(true);
+		expect(calledByName("pingo qué opinas", ALIASES)).toBe(true);
+		expect(calledByName("print('pingu')", ALIASES)).toBe(true);
 		expect(calledByName("hola a todos", ALIASES)).toBe(false);
-	});
-
-	test("decides only clear cases", () => {
-		expect(mentionRule("@Pingou qué es docker", ALIASES)).toBe("habla");
-		expect(mentionRule("dale pingou", ALIASES)).toBe("habla");
-		expect(mentionRule("gracias, pingou", ALIASES)).toBe("habla");
-		expect(mentionRule("dile a pingou que se calle", ALIASES)).toBe("nombra");
-		expect(mentionRule("@ana mira lo que dijo pingou", ALIASES)).toBe("nombra");
-		expect(mentionRule("hola a todos", ALIASES)).toBe("nombra");
-		expect(mentionRule("pingou es un bot", ALIASES)).toBe("dudoso");
-		expect(mentionRule("bien hecho pingou", ALIASES)).toBe("dudoso");
 	});
 
 	test("decides clear thread turns without the model", () => {

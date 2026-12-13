@@ -131,11 +131,12 @@ export class PingouService {
 		// ¿Le hablan a él? Privado y respuestas a sus mensajes, siempre. Si lo
 		// nombran, se mira si le hablan o solo hablan de él. En un hilo donde ya
 		// participó, si el mensaje sigue la charla con él.
-		let direct = m.isDM || replyToBot;
+		// Un @ al bot, un DM o responderle es hablarle: no hace falta preguntar
+		let direct = m.isDM || replyToBot || (m.mentionsBot && !m.mentionsOthers);
 		let situation: string | undefined;
 		if (!direct && named) {
 			const rows = await ctx.repo.recentMessages(m.channelId, 12);
-			const result = await addressedByMention(ctx, m.content, rows, m.id, m.mentionsBot);
+			const result = await addressedByMention(ctx, rows, m.id, m.mentionsBot);
 			direct = result.addressed;
 			ctx.logger.debug({ channelId: m.channelId, direct, how: result.how }, "pingou named");
 		} else if (
@@ -572,6 +573,77 @@ export class PingouService {
 				this.answerForumPost(port, post, messages, Math.round(age / 60_000)),
 			);
 		}
+	}
+
+	/**
+	 * Post nuevo en un foro de ayuda: lee el título, el mensaje, las imágenes
+	 * y los archivos, investiga y responde como experto, en un solo mensaje.
+	 */
+	async answerNewPost(post: Incoming, title: string): Promise<void> {
+		const port = this.port;
+		if (!port || !this.enabled) return;
+		const ctx = this.ctx;
+		const m: Incoming = {
+			...post,
+			content: redactSecrets(post.content).text,
+			files: post.files?.map((file) => ({ ...file, text: redactSecrets(file.text).text })),
+		};
+		port.rememberGuild?.(m.channelId, m.guildId);
+		await getChannel(ctx, m.channelId, title);
+		await ctx.repo.updateChannel(m.channelId, {
+			kind: "forum",
+			parentName: m.thread?.parentName ?? null,
+			ownerId: m.thread?.ownerId ?? m.authorId,
+			// Ya lo contesta ahora: la revisión de posts sin respuesta no hace falta
+			forumChecked: true,
+		});
+		this.rememberMedia(m);
+		await ctx.repo.saveMessage({
+			id: m.id,
+			channelId: m.channelId,
+			channelName: title,
+			authorId: m.authorId,
+			authorName: m.authorName,
+			isBot: false,
+			content: m.content,
+			replyTo: null,
+			mentionsBot: true,
+			isDm: false,
+			createdAt: m.createdAt,
+		});
+		await this.exclusive(m.channelId, async () => {
+			const startedAt = nowMs(ctx);
+			const result = await runAgent(ctx, {
+				port,
+				channelId: m.channelId,
+				channelName: title,
+				isDM: false,
+				expert: true,
+				situation: `${m.authorName} acaba de abrir este post en el foro de ayuda con el título «${title}». Lee el título, el mensaje y los adjuntos (imágenes y archivos) y respóndele como experto: investiga lo que haga falta antes de afirmar algo y contesta en un solo mensaje, corto pero específico. Solo quédate callado si de verdad no hay ninguna pregunta ni problema que resolver.`,
+				images: this.images,
+				files: this.files,
+			});
+			ctx.logger.info(
+				{
+					channelId: m.channelId,
+					action: result.action,
+					steps: result.steps,
+					tools: result.toolsUsed,
+					ms: nowMs(ctx) - startedAt,
+				},
+				"pingou answered forum post",
+			);
+			await recordIntervention(ctx, {
+				channelId: m.channelId,
+				trigger: "mencion",
+				style: "foro",
+				action: result.action,
+				model: result.model,
+				botMessageIds: result.sentIds,
+				targetMessageId: result.reactedTo ?? m.id,
+				snippet: `${m.authorName}: ${title} ${m.content}`.slice(0, 600),
+			});
+		});
 	}
 
 	private async answerForumPost(

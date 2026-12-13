@@ -33,6 +33,8 @@ export interface TurnState extends StyleState {
 	/** Lo que mandó en este turno, para saber si cumplió lo que le pidieron. */
 	sentTexts: string[];
 	sentFile: boolean;
+	/** Cada línea como un mensaje aparte (en el foro va todo junto). */
+	splitLines?: boolean;
 }
 
 /** Pausa de "escribiendo" antes de un mensaje, según su largo (como alguien que tipea rápido). */
@@ -468,7 +470,8 @@ async function sendMessage(
 	// Cada línea sale como un mensaje aparte, con su "escribiendo..." antes,
 	// como alguien que manda varios mensajes cortos seguidos
 	const replyTo = replyRef ? s.refs.get(replyRef)?.id : undefined;
-	for (const [i, part] of chatParts(text).entries()) {
+	const parts = s.splitLines === false ? [text] : chatParts(text);
+	for (const [i, part] of parts.entries()) {
 		const id = await typeThen(ctx, s, part, () =>
 			sendAsBot(ctx, s.port, s, part, i === 0 ? replyTo : undefined),
 		);

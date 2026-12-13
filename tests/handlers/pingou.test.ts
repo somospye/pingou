@@ -25,6 +25,7 @@ import { SeyfertPingouPort, splitMessage } from "@/discord/pingouPort";
 import { handlePingou } from "@/events/messageCreate/pingou";
 import messageDelete from "@/events/messageDelete";
 import { handlePingouReaction } from "@/events/messageReactionAdd/pingou";
+import threadCreate from "@/events/threadCreate";
 import type { AssistantMessage } from "@/services/pingou/llm";
 import { commandContext, FakeClient } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
@@ -349,6 +350,45 @@ describe("pingou events and commands", () => {
 		expect(await handlePingou(message({ content: "charla" }) as never, client.asClient())).toBe(
 			false,
 		);
+	});
+
+	test("a new forum post gets the welcome and an answer from Pingou", async () => {
+		replies.push(callTool("enviar_mensaje", { texto: "Revisa que el puerto no esté en uso." }));
+		const client = new FakeClient();
+		const forum = {
+			id: "parent",
+			name: "ayuda",
+			parentId: CONFIG.CATEGORIES.FORUMS,
+			isThread: () => false,
+			isForum: () => true,
+		};
+		const post = {
+			id: "post-9",
+			name: "express no arranca",
+			parentId: "parent",
+			ownerId: "user-1",
+			isThread: () => true,
+			isForum: () => false,
+		};
+		client.channels.fetch = (async (id: string) => (id === "parent" ? forum : post)) as never;
+		(client.messages as { fetch: unknown }).fetch = async () =>
+			message({ id: "post-9", channelId: "post-9", content: "me sale EADDRINUSE" });
+		const sentBefore = port.sent.length;
+		await (threadCreate.run as (...args: unknown[]) => Promise<void>)(
+			{
+				id: "post-9",
+				parentId: "parent",
+				name: "express no arranca",
+				ownerId: "user-1",
+				guildId: "guild",
+				newlyCreated: true,
+			},
+			client.asClient(),
+			"",
+		);
+		expect(JSON.stringify(client.calls.messages)).toContain("Alguien ya te atenderá");
+		await waitFor(() => port.sent.length > sentBefore);
+		expect(port.sent.at(-1)?.text).toBe("Revisa que el puerto no esté en uso.");
 	});
 
 	test("reactions are recorded and deleted messages forgotten", async () => {

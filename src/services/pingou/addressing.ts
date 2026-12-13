@@ -8,10 +8,9 @@
  *    la charla con él, es para otra persona, o cierra el tema ("gracias, ya
  *    funcionó").
  *
- * Primero reglas gratis que solo deciden los casos claros (posición del
- * nombre, preposición antes, @ a otra persona al principio). Lo dudoso va al
- * modelo con la estructura de la charla: quién habla, a quién responde y con
- * quién venía hablando. Sin esa estructura los modelos aciertan poco a quién
+ * Un @ directo no necesita nada más. Si solo lo nombran, el modelo decide
+ * con la estructura de la charla: quién habla, a quién responde y con quién
+ * venía hablando. Sin esa estructura los modelos aciertan poco a quién
  * va dirigido un mensaje en charlas de varias personas (Tan et al., EMNLP
  * 2023); con ella mejoran bastante.
  */
@@ -33,56 +32,6 @@ function isBotName(word: string, aliases: string[]): boolean {
 /** Lo nombran, aunque sea con un apodo o mal escrito ("pingu", "pinguo"). */
 export function calledByName(text: string, aliases: string[]): boolean {
 	return tokens(text).some((token) => isBotName(token, aliases));
-}
-
-export type Addressing = "habla" | "nombra" | "dudoso";
-
-// Lo que se dice antes de llamar a alguien: "dale pingou", "oye pingou"
-const LEAD_IN = new Set(
-	"dale oye oe ey eh hey che hola holi buenas bueno weno y ya a ver mira pues jaja jajaja xd ok okey ahh ah uy bro wey we po pe".split(
-		" ",
-	),
-);
-// Antes del nombre indican que hablan de él: "dile a pingou", "el pr de pingou"
-const REFERENCE_BEFORE = new Set(
-	"a al de del el la los con como para por sin sobre que q tipo contra un una este ese mi tu su nuestro".split(
-		" ",
-	),
-);
-// Después del nombre, verbos en tercera persona: "pingou es...", "pingou tienen que..."
-const THIRD_PERSON_AFTER =
-	/^(es|est[aá]|era|fue|son|tiene|hace|dice|dijo|no|ya|puede|podr[ií]a|sabe|anda|va|se|lo|le|les|nunca|siempre|solo|s[oó]lo|tambi[eé]n|tampoco|ser[ií]a|estaba|deber[ií]a)$/i;
-
-/**
- * Reglas para cuando lo nombran. Solo devuelven "habla" o "nombra" cuando el
- * caso es claro; si no, "dudoso".
- */
-export function mentionRule(text: string, aliases: string[]): Addressing {
-	const t = tokens(text);
-	const i = t.findIndex((word) => isBotName(word, aliases));
-	if (i < 0) return "nombra";
-	const before = t.slice(0, i).map((word) => word.toLowerCase());
-	const prev = before.at(-1);
-	const next = t[i + 1]?.toLowerCase();
-
-	// "@ana ... pingou": le habla a otra persona
-	if (t[0]?.startsWith("@") && !isBotName(t[0], aliases)) return "nombra";
-	// "dile a pingou", "el de @Pingou", "igual que pingou"
-	if (prev && REFERENCE_BEFORE.has(prev.replace(/^@/, ""))) return "nombra";
-	// Al principio (o después de "dale", "oye"...): lo llaman a él
-	if (before.every((word) => LEAD_IN.has(word))) {
-		if (!next) return "habla";
-		// "pingou es un bot", "pingou tienen que hacerlo de cero": hablan de él
-		if (THIRD_PERSON_AFTER.test(next) || /^\p{L}{3,}(an|en)$/u.test(next)) return "dudoso";
-		return "habla";
-	}
-	// Al final después de una coma: "gracias, pingou"
-	const rest = t
-		.slice(i + 1)
-		.filter((word) => !/^(xd+|jaj[aj]*|jsjs+|pls|plis|porfa)$/i.test(word));
-	const name = (t[i] ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	if (!rest.length && new RegExp(`,\\s*@?${name}`, "i").test(text)) return "habla";
-	return "dudoso";
 }
 
 /** Una línea por mensaje con quién habla y a quién responde. */
@@ -118,19 +67,16 @@ Responde solo JSON: {"para": "le_habla" | "habla_de_el"}`;
 }
 
 /**
- * Lo nombraron: ¿le hablan a él? Reglas primero; lo dudoso lo decide el
- * modelo con la charla. Si el modelo falla: un @ cuenta como que le hablan,
- * el nombre suelto no.
+ * Lo nombraron ("pingou", "pingu", "pingo", "pinguo"...): el modelo decide
+ * con la charla si le hablan o solo hablan de él. Si el modelo falla: un @
+ * cuenta como que le hablan, el nombre suelto no.
  */
 export async function addressedByMention(
 	ctx: PingouContext,
-	text: string,
 	rows: MessageRow[],
 	focusId: string,
 	pinged: boolean,
 ): Promise<{ addressed: boolean; how: string }> {
-	const rule = mentionRule(text, ctx.settings.aliases);
-	if (rule !== "dudoso") return { addressed: rule === "habla", how: `regla: ${rule}` };
 	const bot = ctx.settings.botName;
 	const out = await ctx.llm.completeJson<{ para?: string }>(
 		"classify",

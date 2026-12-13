@@ -89,6 +89,51 @@ describe("pingou answers when it is talked to", () => {
 		expect(h.port.sent.at(-1)?.text).toBe("estoy pensando");
 	});
 
+	test("whenever it is named, the model decides if they talk to it", async () => {
+		const before = h.model.bodies.length;
+		h.model.json.push({ para: "habla_de_el" });
+		await h.service.handleMessage(
+			incoming(h, {
+				channelId: "c-name",
+				authorId: "user-zoe",
+				content: "dile a pingu que se calle",
+			}),
+		);
+		expect(h.model.bodies.length).toBe(before + 1);
+		expect(h.port.sent.filter((s) => s.channelId === "c-name")).toHaveLength(0);
+	});
+
+	test("answers new forum posts like an expert, in one message", async () => {
+		h.model.agent.push(
+			callTool("version_paquete", { ecosistema: "npm", nombre: "express" }),
+			callTool("enviar_mensaje", {
+				texto:
+					"El puerto 3000 ya está en uso.\nCierra el proceso anterior con `npx kill-port 3000`.",
+			}),
+		);
+		await h.service.answerNewPost(
+			incoming(h, {
+				channelId: "post-1",
+				authorId: "user-tomi",
+				authorName: "tomi",
+				content: "me sale EADDRINUSE :::3000",
+				thread: { kind: "forum", parentName: "ayuda", ownerId: "user-tomi" },
+				images: ["data:image/png;base64,AA"],
+			}),
+			"express no arranca",
+		);
+		const sent = h.port.sent.filter((s) => s.channelId === "post-1");
+		expect(sent.map((s) => s.text)).toEqual([
+			"El puerto 3000 ya está en uso.\nCierra el proceso anterior con `npx kill-port 3000`.",
+		]);
+		const body = h.model.bodies.at(-1);
+		expect(body?.["reasoning"]).toMatchObject({ effort: "high" });
+		expect(body?.["provider"]).toMatchObject({ order: ["wafer"] });
+		expect(h.model.lastPrompt()).toContain("eres quien sabe del tema");
+		expect(h.model.lastPrompt()).toContain("express no arranca");
+		expect((await h.repo.findChannel("post-1"))?.forumChecked).toBe(true);
+	});
+
 	test("answers DMs and replies to its own messages", async () => {
 		h.model.agent.push(callTool("enviar_mensaje", { texto: "por privado" }));
 		await h.service.handleMessage(

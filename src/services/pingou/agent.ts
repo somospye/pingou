@@ -158,6 +158,15 @@ export function toolsWrittenAsText(text: string): { texts: string[]; replyRef?: 
 	return { texts: texts.filter(Boolean), replyRef };
 }
 
+/** Lo último que lee antes de contestar un post nuevo del foro. */
+const EXPERT_ANCHOR = `<recuerda>
+- aquí no eres uno más del chat: eres quien sabe del tema. Escribe claro y cuidado, con mayúsculas y puntuación normales, sin jerga, sin chistes y sin emojis
+- corto pero completo: primero la causa o la respuesta directa, después los pasos concretos (comandos, código o configuración exacta)
+- no afirmes nada que no hayas comprobado: si hay versiones, errores, librerías o links de por medio, investiga antes (buscar_web, leer_url, leer_github, version_paquete, ejecutar_codigo)
+- si falta un dato clave para resolverlo, dilo y pide exactamente ese dato
+- todo en un solo mensaje (si es mucho código, enviar_archivo)
+</recuerda>`;
+
 export interface AgentRequest {
 	port: ChatPort;
 	channelId: string;
@@ -166,6 +175,8 @@ export interface AgentRequest {
 	/** Por qué se despierta: le hablaron, o se calló el canal y puede aportar. */
 	situation: string;
 	styleHint?: string;
+	/** Post nuevo del foro: respuesta de experto, en un solo mensaje y sin jerga. */
+	expert?: boolean;
 	/** Preguntas difíciles: más tiempo para pensar. */
 	hard?: boolean;
 	/** Imágenes de los últimos mensajes: id del mensaje → data URLs. */
@@ -246,7 +257,7 @@ async function buildTurn(ctx: PingouContext, req: AgentRequest) {
 		: "";
 	// El ancla va al final: es lo último que lee antes de responder
 	const user =
-		`${summary}<conversacion canal="${where}">\n${text}\n</conversacion>${files}\n\n<situacion>\n${req.situation}\n</situacion>\n\n${anchor(req.channelName)}`.trim();
+		`${summary}<conversacion canal="${where}">\n${text}\n</conversacion>${files}\n\n<situacion>\n${req.situation}\n</situacion>\n\n${req.expert ? EXPERT_ANCHOR : anchor(req.channelName)}`.trim();
 	const messages: ChatMessage[] = [
 		{ role: "system", content: system },
 		{
@@ -279,6 +290,7 @@ async function buildTurn(ctx: PingouContext, req: AgentRequest) {
 		repeatWarned: false,
 		sentTexts: [],
 		sentFile: false,
+		splitLines: !req.expert,
 	};
 	return { messages, state, rows };
 }
@@ -292,7 +304,7 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 	const llm: LlmClient = ctx.llm;
 	const lastHuman = [...rows].reverse().find((m) => !m.isBot);
 	const codeRequested = !!lastHuman && ASKS_CODE.test(lastHuman.content);
-	const chain: Chain = req.hard || codeRequested ? "hard" : "main";
+	const chain: Chain = req.hard || req.expert || codeRequested ? "hard" : "main";
 	// Le hicieron una pregunta (no un "gracias" ni un comentario)
 	const bot = ctx.settings.botName.toLowerCase();
 	const asked =
