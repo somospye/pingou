@@ -115,6 +115,8 @@ export interface LlmOptions {
 	clock: Clock;
 	logger: Logger;
 	sleep: (ms: number) => Promise<void>;
+	/** Pruebas: otro nivel de razonamiento que el de CONFIG.AI.REASONING. */
+	reasoning?: Partial<Record<Chain, "low" | "high" | "max">>;
 }
 
 /**
@@ -172,6 +174,10 @@ export class LlmClient {
 				data_collection: "deny",
 			},
 			usage: { include: true },
+			reasoning: {
+				effort: this.options.reasoning?.[chain] ?? CONFIG.AI.REASONING[chain],
+				exclude: true,
+			},
 		};
 		if (request.temperature !== undefined) body["temperature"] = request.temperature;
 		// Relace no acepta tool_choice "required": el agente ya trata el texto suelto como mensaje

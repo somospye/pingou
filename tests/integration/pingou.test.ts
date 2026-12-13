@@ -262,6 +262,20 @@ describe("pingou agent rules", () => {
 		expect(h.port.events.slice(before)).toEqual(["typing", "send:anotado lo de tu examen"]);
 	});
 
+	test("rescues messages when the model writes the tools as text", async () => {
+		h.model.agent.push({
+			content:
+				'en #1\nenviar_mensaje: "cambiar a pingou cómo?"\nenviar_mensaje({"texto": "si es pa música mejor no"})',
+		});
+		await ask("g-written", "@Pingou tu que opinas?");
+		const sent = h.port.sent.filter((m) => m.channelId === "g-written");
+		expect(sent.map((m) => m.text)).toEqual(["cambiar a pingou cómo?", "si es pa música mejor no"]);
+		expect(sent[0]?.replyTo).toBeDefined();
+		h.model.agent.push({ content: "quedarse_callado" });
+		await ask("g-written", "@Pingou nada");
+		expect(h.port.sent.filter((m) => m.channelId === "g-written")).toHaveLength(2);
+	});
+
 	test("does not answer before reading what it asked for", async () => {
 		h.model.agent.push(
 			callTools(
@@ -356,7 +370,6 @@ describe("pingou agent rules", () => {
 			excluded: false,
 		});
 		await seed(h, { channelId: "t-1", isBot: true, content: "borra node_modules" });
-		h.model.json.push({ para: "conmigo" });
 		h.model.agent.push(callTool("enviar_mensaje", { texto: "prueba con npm ci" }));
 		await h.service.handleMessage(
 			incoming(h, { channelId: "t-1", content: "sigue igual", thread }),
@@ -364,14 +377,12 @@ describe("pingou agent rules", () => {
 		expect(h.port.sent.at(-1)?.text).toBe("prueba con npm ci");
 		expect(h.model.lastPrompt()).toContain("post del foro #ayuda");
 
-		h.model.json.push({ para: "cierre" });
 		h.model.agent.push(callTool("reaccionar", { emoji: "🫡" }));
 		await h.service.handleMessage(
 			incoming(h, { channelId: "t-1", content: "listo ya funcionó", thread }),
 		);
 		expect(h.port.reactions.at(-1)?.emoji).toBe("🫡");
 
-		h.model.json.push({ para: "otros" });
 		const before = h.port.sent.length;
 		await h.service.handleMessage(
 			incoming(h, {
@@ -384,6 +395,22 @@ describe("pingou agent rules", () => {
 		);
 		expect(h.port.sent.length).toBe(before);
 		expect((await h.repo.findChannel("t-1"))?.forumChecked).toBe(true);
+
+		// Le respondió a ana y escribe otra persona justo después: eso sí lo decide el modelo
+		h.clock.advance(MIN);
+		await seed(h, { channelId: "t-1", isBot: true, content: "a ti también te pasa con npm 9?" });
+		h.model.json.push({ para: "otros" });
+		const calls = h.model.bodies.length;
+		await h.service.handleMessage(
+			incoming(h, {
+				channelId: "t-1",
+				authorId: "user-zoe",
+				authorName: "zoe",
+				content: "yo uso pnpm",
+				thread,
+			}),
+		);
+		expect(h.model.bodies.length).toBe(calls + 1);
 	});
 });
 
@@ -631,14 +658,32 @@ describe("pingou speaks up on its own and learns", () => {
 	});
 
 	test("only reacts while it is still in cooldown", async () => {
+		// Pasó el rato mínimo entre preguntas al modelo, pero sigue en cooldown para hablar
+		h.clock.advance(7 * MIN);
 		await h.service.handleMessage(incoming(h, { channelId: "s-1", content: "JAJAJA me salvaste" }));
 		await h.service.handleMessage(
 			incoming(h, { channelId: "s-1", authorId: "user-leo", authorName: "leo", content: "xd" }),
 		);
-		h.clock.advance(4 * MIN);
 		h.model.json.push({ puntaje: 9, tema: "risa", emoji: "KEKW" });
-		await h.service.evaluate(h.port, "s-1", "chat");
+		h.clock.advance(4 * MIN);
+		await h.service.idle();
 		expect(h.port.reactions.at(-1)?.emoji).toBe(":KEKW:");
+	});
+
+	test("does not ask the model when there is nothing worth it", async () => {
+		const before = h.model.bodies.length;
+		await h.service.handleMessage(incoming(h, { channelId: "s-chat", content: "buenas" }));
+		await h.service.handleMessage(
+			incoming(h, {
+				channelId: "s-chat",
+				authorId: "user-leo",
+				authorName: "leo",
+				content: "todo bien",
+			}),
+		);
+		h.clock.advance(CONFIG.AI.TIMING.SILENCE_MS);
+		await h.service.idle();
+		expect(h.model.bodies.length).toBe(before);
 	});
 
 	test("does not speak when blocked", async () => {

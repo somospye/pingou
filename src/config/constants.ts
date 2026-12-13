@@ -154,6 +154,19 @@ export const CONFIG = {
 		/** GLM razona antes de responder: con menos tokens la respuesta se corta. */
 		MIN_MAX_TOKENS: 1_500,
 		TIMEOUT_MS: { main: 60_000, hard: 90_000, classify: 20_000, cheap: 20_000, reflect: 120_000 },
+		/**
+		 * Cuánto razona el modelo antes de responder. GLM viene en "max" por
+		 * defecto: tarda mucho más y gasta más sin responder mejor en un chat.
+		 */
+		REASONING: {
+			main: "low",
+			hard: "high",
+			classify: "low",
+			cheap: "low",
+			reflect: "high",
+		} as Readonly<
+			Record<"main" | "hard" | "classify" | "cheap" | "reflect", "low" | "high" | "max">
+		>,
 		TIMING: {
 			/** Silencio que espera antes de evaluar si meterse. */
 			SILENCE_MS: 45_000,

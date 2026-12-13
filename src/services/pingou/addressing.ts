@@ -145,6 +145,41 @@ export async function addressedByMention(
 
 export type ThreadTurn = "conmigo" | "otros" | "cierre";
 
+// Cierra el tema: agradece, ya funcionó o va a probar, sin preguntar nada
+const CLOSING =
+	/^(gracias|grax|thx|ty|listo|ya (funcion[oó]|est[aá]|sali[oó]|qued[oó]|lo arregl[eé]|lo solucion[eé])|funcion[oó]|solucionado|resuelto|ok(ey)?|dale|perfecto|genial|ya miro|lo pruebo|voy a probar|a ver si sale)\b/i;
+
+/**
+ * Reglas gratis para un hilo donde ya habló. Si después del bot escribió
+ * otra persona, la charla siguió entre ellos. Si escribe quien recibió la
+ * respuesta del bot, sigue con él (o cierra). Lo demás queda "dudoso" y lo
+ * decide el modelo.
+ */
+export function threadRule(
+	rows: MessageRow[],
+	focus: { id: string; authorId: string; content: string },
+	ownerId: string | null,
+): ThreadTurn | "dudoso" {
+	const before = rows.filter((row) => row.id !== focus.id);
+	const botIndex = before.findLastIndex((row) => row.isBot);
+	const bot = before[botIndex];
+	if (!bot) return "dudoso";
+	const after = before.slice(botIndex + 1);
+	if (after.some((row) => !row.isBot && row.authorId !== focus.authorId)) return "otros";
+	const answered = bot.replyTo
+		? before.find((row) => row.id === bot.replyTo)?.authorId
+		: before
+				.slice(0, botIndex)
+				.reverse()
+				.find((row) => !row.isBot)?.authorId;
+	if (focus.authorId !== answered && focus.authorId !== ownerId) return "dudoso";
+	const text = focus.content.trim();
+	const stillStuck = /\b(pero|sigue|error|falla|no (me )?(funciona|sale|anda|carga))\b|\?/i.test(
+		text,
+	);
+	return CLOSING.test(text) && !stillStuck ? "cierre" : "conmigo";
+}
+
 function threadSystem(bot: string): string {
 	return `Lees un hilo de Discord (un post de un foro de ayuda o un hilo) en el que ${bot}, un bot del server, ya participó. Te paso el primer mensaje del hilo y los últimos; el que hay que decidir está marcado con >>>.
 

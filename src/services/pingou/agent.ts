@@ -125,6 +125,39 @@ export const GATES: Array<{ when: (text: string) => boolean; tools: string[]; sa
 	},
 ];
 
+/**
+ * A veces el modelo escribe las herramientas como texto ("en #32" y
+ * `enviar_mensaje: "hola"`) en vez de usarlas. Se rescatan los mensajes y a
+ * quién responde; el resto de ese texto nunca se manda. Devuelve null si el
+ * texto no tiene herramientas escritas.
+ */
+export function toolsWrittenAsText(text: string): { texts: string[]; replyRef?: number } | null {
+	if (!/\b(enviar_mensaje|reaccionar|quedarse_callado|responder_a)\b/.test(text)) return null;
+	const texts: string[] = [];
+	let replyRef: number | undefined;
+	for (const line of text.split("\n")) {
+		const ref = line.match(/^\s*(?:en|responder_a|responde a)\s*[:=]?\s*#?(\d+)\s*$/i);
+		if (ref) {
+			replyRef ??= Number(ref[1]);
+			continue;
+		}
+		const arg = line.match(/\benviar_mensaje\s*[:(]\s*(.+?)\s*\)?\s*$/)?.[1]?.trim();
+		if (!arg) continue;
+		try {
+			const parsed: unknown = JSON.parse(arg);
+			if (typeof parsed === "string") texts.push(parsed);
+			else if (typeof parsed === "object" && parsed && "texto" in parsed) {
+				texts.push(String(parsed.texto));
+			}
+			continue;
+		} catch {
+			// No es JSON: texto entre comillas o suelto
+		}
+		texts.push(arg.replace(/^["“«]|["”»]$/g, "").trim());
+	}
+	return { texts: texts.filter(Boolean), replyRef };
+}
+
 export interface AgentRequest {
 	port: ChatPort;
 	channelId: string;
@@ -323,6 +356,17 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 			// toma como su mensaje (con tool_choice "auto" pasa a veces)
 			const said = message.content?.trim() ?? "";
 			const didSomething = state.sentIds.length || state.reactedTo || state.silent;
+			const written = said ? toolsWrittenAsText(said) : null;
+			if (written && !didSomething) {
+				for (const [i, texto] of written.texts.entries()) {
+					const args = JSON.stringify(
+						i === 0 && written.replyRef ? { texto, responder_a: written.replyRef } : { texto },
+					);
+					const result = await runTool(ctx, "enviar_mensaje", args, state);
+					toolCalls.push({ name: "enviar_mensaje", args, result });
+				}
+				break;
+			}
 			if (said && !didSomething && !/^paso\.?$/i.test(said)) {
 				const args = JSON.stringify({ texto: said });
 				const result = await runTool(ctx, "enviar_mensaje", args, state);

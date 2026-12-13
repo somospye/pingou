@@ -63,6 +63,9 @@ export async function onlyReactions(
 	return { reason, canReact: now - lastReaction > REACT_GAP_MS };
 }
 
+/** Alguien se está riendo: lo único que justifica una reacción sin que lo llamen. */
+export const LAUGH = /j[aeij]{3,}|\bxd+\b|kekw|lol|😂|🤣|💀/i;
+
 // Señales que hacen más probable que valga la pena meterse
 export function signals(rows: MessageRow[], botName: string): string[] {
 	const text = rows

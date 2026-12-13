@@ -7,7 +7,8 @@ import { FakeClock } from "@/core/clock";
 import { silentLogger } from "@/core/logger";
 import { isSafePublicUrl } from "@/core/security/links";
 import type { MessageRow } from "@/repositories/pingouRepository";
-import { calledByName, mentionRule, structured } from "@/services/pingou/addressing";
+import { calledByName, mentionRule, structured, threadRule } from "@/services/pingou/addressing";
+import { toolsWrittenAsText } from "@/services/pingou/agent";
 import {
 	dueFromDayHour,
 	formatTime,
@@ -275,6 +276,32 @@ describe("pingou addressing rules", () => {
 		expect(mentionRule("hola a todos", ALIASES)).toBe("nombra");
 		expect(mentionRule("pingou es un bot", ALIASES)).toBe("dudoso");
 		expect(mentionRule("bien hecho pingou", ALIASES)).toBe("dudoso");
+	});
+
+	test("decides clear thread turns without the model", () => {
+		const question = row("no me anda npm", { id: "q", authorId: "ana" });
+		const answer = row("borra node_modules", { id: "b", isBot: true, authorId: "bot" });
+		const rows = [question, answer];
+		const from = (authorId: string, content: string) => ({ id: "x", authorId, content });
+		expect(threadRule(rows, from("ana", "sigue igual"), "ana")).toBe("conmigo");
+		expect(threadRule(rows, from("ana", "gracias, ya funcionó"), "ana")).toBe("cierre");
+		expect(threadRule(rows, from("ana", "ok pero sigue sin funcionar"), "ana")).toBe("conmigo");
+		expect(threadRule(rows, from("leo", "a mí me pasa igual"), "ana")).toBe("dudoso");
+		const others = [...rows, row("prueba con pnpm", { id: "c", authorId: "leo" })];
+		expect(threadRule(others, from("ana", "gracias leo"), "ana")).toBe("otros");
+		expect(threadRule([question], from("ana", "hola?"), "ana")).toBe("dudoso");
+		const replied = [question, row("dime", { id: "d", isBot: true, replyTo: "q" })];
+		expect(threadRule(replied, from("ana", "el error es este"), null)).toBe("conmigo");
+	});
+
+	test("reads tools the model wrote as text", () => {
+		expect(toolsWrittenAsText("hola, todo bien")).toBeNull();
+		expect(
+			toolsWrittenAsText(
+				'en #32\nenviar_mensaje: "uno"\nenviar_mensaje("dos")\nenviar_mensaje({"texto":"tres"})\nenviar_mensaje: cuatro',
+			),
+		).toEqual({ texts: ["uno", "dos", "tres", "cuatro"], replyRef: 32 });
+		expect(toolsWrittenAsText("quedarse_callado")).toEqual({ texts: [], replyRef: undefined });
 	});
 
 	test("structures the conversation for the classifier", () => {

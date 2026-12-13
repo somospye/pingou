@@ -3,10 +3,10 @@ import type { TimerHandle } from "@/core/clock";
 import { screenInput } from "@/core/security/policy";
 import { redactSecrets } from "@/core/security/redact";
 import type { ChannelRow, MessageRow } from "@/repositories/pingouRepository";
-import { addressedByMention, calledByName, threadTurn } from "./addressing";
+import { addressedByMention, calledByName, threadRule, threadTurn } from "./addressing";
 import { runAgent } from "./agent";
 import { getChannel, levelOf, logEvent } from "./channels";
-import { blockedBy, onlyReactions, scoreChannel } from "./funnel";
+import { blockedBy, LAUGH, onlyReactions, scoreChannel, signals } from "./funnel";
 import { chooseStyle, measureDue, recordIntervention, snippetOf, styleStats } from "./learning";
 import { addNote, maybeSummarize, setIgnored } from "./memory";
 import { describeBreaks, isAway } from "./presence";
@@ -29,6 +29,8 @@ export function looksHard(text: string): boolean {
 }
 
 const MAX_DIRECT_PER_MINUTE = 5;
+/** Como mucho una pregunta al modelo cada tanto por canal sobre si meterse. */
+const SCORE_GAP_MS = 10 * 60_000;
 const RECENT_MEDIA = 30;
 
 /**
@@ -46,6 +48,8 @@ export class PingouService {
 	private readonly files = new Map<string, IncomingFile[]>();
 	// Nadie puede gastar el cupo del día spameando menciones
 	private readonly directLog = new Map<string, number[]>();
+	// Cuándo se preguntó por última vez si meterse en cada canal
+	private readonly lastScored = new Map<string, number>();
 	private readonly loadedChannels = new Set<string>();
 
 	constructor(private readonly ctx: PingouContext) {}
@@ -141,8 +145,13 @@ export class PingouService {
 			(await this.botInThread(m.channelId))
 		) {
 			const rows = await ctx.repo.recentMessages(m.channelId, 40);
-			const turn = await threadTurn(ctx, await ctx.repo.firstMessage(m.channelId), rows, m.id);
-			ctx.logger.debug({ channelId: m.channelId, turn }, "pingou thread turn");
+			// Las reglas deciden casi siempre; el modelo solo los casos dudosos
+			const rule = threadRule(rows, m, channel.ownerId);
+			const turn =
+				rule === "dudoso"
+					? await threadTurn(ctx, await ctx.repo.firstMessage(m.channelId), rows, m.id)
+					: rule;
+			ctx.logger.debug({ channelId: m.channelId, turn, rule }, "pingou thread turn");
 			if (turn === "conmigo") {
 				direct = true;
 				situation = `${m.authorName} sigue en el hilo la charla que tenía contigo (último mensaje), aunque no te nombró. Contéstale a eso último como lo harías en el chat.`;
@@ -437,6 +446,15 @@ export class PingouService {
 		if (limited && !limited.canReact) return;
 		const lastRow = rows.at(-1);
 		if (lastRow) await ctx.repo.updateChannel(channelId, { lastEvalN: lastRow.n });
+		// Solo se gasta una llamada si hay algo que valga la pena (una pregunta,
+		// alguien trabado, un error, un link, lo nombran o, para reaccionar, risas)
+		// y como mucho una vez cada SCORE_GAP_MS por canal
+		const worthIt = limited
+			? rows.slice(-2).some((row) => LAUGH.test(row.content))
+			: signals(rows, ctx.settings.botName).length > 0;
+		const now = nowMs(ctx);
+		if (!worthIt || now - (this.lastScored.get(channelId) ?? 0) < SCORE_GAP_MS) return;
+		this.lastScored.set(channelId, now);
 
 		const score = await scoreChannel(ctx, channel, rows, !!limited);
 		if (!score) return;
