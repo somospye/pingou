@@ -354,7 +354,6 @@ export class PingouService {
 					: `${m.authorName} te pidió algo con lo que no ayudas (${verdict.reason}). No des instrucciones ni detalles: dile que no en una línea, a tu manera.`;
 		}
 
-		await port.typing(m.channelId).catch(() => {});
 		const rows = await ctx.repo.recentMessages(m.channelId, 10);
 		const startedAt = nowMs(ctx);
 		const result = await runAgent(ctx, {

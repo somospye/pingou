@@ -13,6 +13,7 @@ import {
 	styleIssue,
 } from "./style";
 import type { ChatPort } from "./types";
+import { type TypingIndicator, typingDelay } from "./typing";
 import { findGif, packageVersion, readGithub, readUrl, runCode, searchWeb } from "./web";
 
 /** Estado de un turno del agente, compartido entre las tools. */
@@ -32,6 +33,8 @@ export interface TurnState extends StyleState {
 	/** Lo que mandó en este turno, para saber si cumplió lo que le pidieron. */
 	sentTexts: string[];
 	sentFile: boolean;
+	/** "Escribiendo..." de este turno. */
+	typing: TypingIndicator;
 }
 
 const MAX_SENDS = 3;
@@ -449,14 +452,14 @@ async function sendMessage(
 	const missed = await newMessages(ctx, s);
 	if (missed) return missed;
 
-	// Pausa de "escribiendo" según el largo, descontando lo que ya tardó en pensar
-	const wanted = Math.min(700 + text.length * 30, 6000);
-	const elapsed = s.sentIds.length ? 0 : nowMs(ctx) - s.startedAt;
-	await s.port.typing(s.channelId);
-	await ctx.sleep(Math.max(0, wanted - elapsed));
+	// "Escribiendo..." según el largo del mensaje; el rato que ya se mostró
+	// mientras pensaba cuenta
+	const shown = s.typing.start();
+	await ctx.sleep(Math.max(0, typingDelay(text) - shown));
 
 	const replyTo = replyRef ? s.refs.get(replyRef)?.id : undefined;
 	const id = await sendAsBot(ctx, s.port, s, text, replyTo);
+	s.typing.sent();
 	s.sentIds.push(id);
 	s.sentTexts.push(text);
 	return "enviado";
@@ -577,9 +580,11 @@ async function sendFile(
 		if ("issue" in prepared) return prepared.issue;
 		caption = prepared.text;
 	}
-	await s.port.typing(s.channelId);
+	const shown = s.typing.start();
+	await ctx.sleep(Math.max(0, typingDelay(caption) - shown));
 	const fileName = name.replace(/[^\w.-]/g, "_").slice(0, 60);
 	const id = await s.port.sendFile(s.channelId, fileName, content, caption);
+	s.typing.sent();
 	// En el historial queda como un mensaje suyo, para que sepa que lo mandó
 	await ctx.repo.saveMessage({
 		id,

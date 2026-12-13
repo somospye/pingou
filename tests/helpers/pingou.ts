@@ -96,6 +96,8 @@ export class FakePort implements ChatPort {
 	readonly polls: Array<{ channelId: string; question: string; answers: string[]; hours: number }> =
 		[];
 	readonly guilds = new Map<string, string | undefined>();
+	/** Orden de lo que se ve en el canal: "typing", "send:<texto>", "react:<emoji>". */
+	readonly events: string[] = [];
 	typingCount = 0;
 	private counter = 0;
 
@@ -109,15 +111,18 @@ export class FakePort implements ChatPort {
 	async send(channelId: string, text: string, replyTo?: string, ping?: string): Promise<string> {
 		const id = this.nextId();
 		this.sent.push({ channelId, text, replyTo, ping, id });
+		this.events.push(`send:${text}`);
 		return id;
 	}
 
 	async react(channelId: string, messageId: string, emoji: string): Promise<void> {
 		this.reactions.push({ channelId, messageId, emoji });
+		this.events.push(`react:${emoji}`);
 	}
 
 	async typing(): Promise<void> {
 		this.typingCount++;
+		this.events.push("typing");
 	}
 
 	async sendFile(channelId: string, name: string, content: string, text?: string): Promise<string> {

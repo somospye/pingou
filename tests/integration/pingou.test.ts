@@ -4,6 +4,7 @@ import { runAgent } from "@/services/pingou/agent";
 import { LlmError } from "@/services/pingou/llm";
 import { maybeSummarize } from "@/services/pingou/memory";
 import { runTool, type TurnState } from "@/services/pingou/tools";
+import { TypingIndicator } from "@/services/pingou/typing";
 import {
 	callTool,
 	callTools,
@@ -33,6 +34,7 @@ function turnState(h: PingouHarness, channelId: string, refs: TurnState["refs"])
 		repeatWarned: false,
 		sentTexts: [],
 		sentFile: false,
+		typing: new TypingIndicator(h.ctx, h.port, channelId),
 	};
 }
 
@@ -229,6 +231,34 @@ describe("pingou agent rules", () => {
 		expect(during).toBeGreaterThanOrEqual(4);
 		h.clock.advance(30_000);
 		expect(h.port.typingCount - before).toBe(during);
+	});
+
+	test("typing follows each message and stops when it only has to save something", async () => {
+		const from = h.port.events.length;
+		h.model.agent.push(
+			callTools(
+				["enviar_mensaje", { texto: "uno" }],
+				["enviar_mensaje", { texto: "y otra cosa que agrego" }],
+			),
+		);
+		await ask("g-sync", "@Pingou qué opinas de rust");
+		expect(h.port.events.slice(from)).toEqual([
+			"typing",
+			"typing",
+			"send:uno",
+			"typing",
+			"send:y otra cosa que agrego",
+		]);
+
+		const before = h.port.events.length;
+		h.model.agent.push(
+			callTool("enviar_mensaje", { texto: "anotado lo de tu examen" }),
+			callTool("recordar", { persona: "ana", nota: "rinde un examen de cálculo" }),
+		);
+		await ask("g-sync", "@Pingou el viernes rindo cálculo");
+		const events = h.port.events.slice(before);
+		expect(events.at(-1)).toBe("send:anotado lo de tu examen");
+		expect(events.filter((e) => e === "typing").length).toBe(2);
 	});
 
 	test("does not answer before reading what it asked for", async () => {
@@ -588,9 +618,12 @@ describe("pingou speaks up on its own and learns", () => {
 			emoji: "🔥",
 		});
 		h.model.agent.push(callTool("enviar_mensaje", { texto: "corran npm ci primero" }));
+		const from = h.port.events.length;
 		h.clock.advance(CONFIG.AI.TIMING.SILENCE_MS);
 		await h.service.idle();
 		expect(h.port.sent.at(-1)?.text).toBe("corran npm ci primero");
+		// Nadie lo llamó: no "escribe" mientras decide, solo justo antes de hablar
+		expect(h.port.events.slice(from)).toEqual(["typing", "send:corran npm ci primero"]);
 		expect(
 			await h.repo.lastInterventionAt("s-1", { trigger: "espontaneo", action: "message" }),
 		).toBeGreaterThan(0);

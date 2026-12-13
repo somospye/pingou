@@ -7,6 +7,7 @@ import { nowMs, type PingouContext } from "./settings";
 import { VOSEO } from "./style";
 import { FINAL_TOOLS, INFO_TOOLS, runTool, type TurnState, toolsFor } from "./tools";
 import type { ChatPort, IncomingFile } from "./types";
+import { TypingIndicator } from "./typing";
 import { anchor, guessSituation } from "./voice";
 
 // Algo personal que vale la pena recordar aunque el modelo se olvide de guardarlo
@@ -135,7 +136,7 @@ export interface AgentRequest {
 	styleHint?: string;
 	/** Preguntas difíciles: más tiempo para pensar. */
 	hard?: boolean;
-	/** Le hablaron: muestra "escribiendo..." mientras piensa, hasta que mande algo. */
+	/** Le hablaron: muestra "escribiendo..." mientras piensa lo que va a decir. */
 	typing?: boolean;
 	/** Imágenes de los últimos mensajes: id del mensaje → data URLs. */
 	images?: Map<string, string[]>;
@@ -248,6 +249,7 @@ async function buildTurn(ctx: PingouContext, req: AgentRequest) {
 		repeatWarned: false,
 		sentTexts: [],
 		sentFile: false,
+		typing: new TypingIndicator(ctx, req.port, req.channelId),
 	};
 	return { messages, state, rows };
 }
@@ -280,13 +282,10 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 	let answerReminded = false;
 	let retriedAfterError = false;
 	let steps = 0;
-	// Discord muestra "escribiendo..." unos 10 s: mientras piensa se renueva, así
-	// nadie cree que lo ignoró. Se corta en cuanto manda algo.
-	const keepTyping = req.typing
-		? ctx.clock.setInterval(() => {
-				if (!state.sentIds.length) void req.port.typing(req.channelId).catch(() => {});
-			}, 8_000)
-		: null;
+	// Si le hablaron, "escribiendo..." aparece mientras piensa algo que va a
+	// decir: al empezar, al reescribir un mensaje frenado o cuando todavía le
+	// falta responder. Si ya respondió y solo le queda guardar algo, no.
+	let mayWrite = true;
 
 	try {
 		for (let step = 0; step < CONFIG.AI.MAX_STEPS; step++) {
@@ -299,6 +298,8 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 						"(Ya buscaste suficiente. Responde ahora con lo que tienes, aunque sea incompleto, o quédate callado.)",
 				});
 			}
+			if (req.typing && mayWrite) state.typing.start();
+			else state.typing.pause();
 			let response: Awaited<ReturnType<LlmClient["complete"]>>;
 			steps++;
 			try {
@@ -318,7 +319,6 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 					retriedAfterError = true;
 					ctx.logger.warn({ error: shortError(error) }, "agent model failed, retrying in 20s");
 					await ctx.sleep(20_000);
-					await req.port.typing(req.channelId).catch(() => {});
 					step--;
 					continue;
 				}
@@ -397,8 +397,12 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 			const done = acted && !needsToRead;
 			// Le pidieron código y solo habló: se lo recuerda una vez antes de cerrar
 			const sentCode = state.sentFile || state.sentTexts.some((t) => t.includes("```"));
+			// Lo que sigue: si todavía le falta decir algo o tiene que reescribir, vuelve
+			// a "escribir"; si ya habló, no (los recordatorios de abajo lo corrigen)
+			mayWrite = !state.sentIds.length || rejected;
 			if (done && didSomething && codeRequested && !sentCode && !codeReminded && !state.silent) {
 				codeReminded = true;
+				mayWrite = true;
 				messages.push({
 					role: "user",
 					content:
@@ -423,6 +427,7 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 			const consulted = state.toolsUsed.some((t) => INFO_TOOLS.has(t));
 			if (done && asked && consulted && !state.sentIds.length && !answerReminded) {
 				answerReminded = true;
+				mayWrite = true;
 				messages.push({
 					role: "user",
 					content:
@@ -433,7 +438,7 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 			if (done && didSomething && !rejected) break;
 		}
 	} finally {
-		if (keepTyping) ctx.clock.clearInterval(keepTyping);
+		state.typing.stop();
 	}
 
 	// Contó algo personal importante y el modelo no lo guardó: se guarda tal cual
