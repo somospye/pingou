@@ -108,9 +108,9 @@ describe("pingou style", () => {
 		).toBe("funciona en mi máquina no");
 		expect(repeatedPhrase("```a b c d e```", ["a b c d e"])).toBeNull();
 		expect(repeatedPhrase("corto", [])).toBeNull();
-		const nickname = "el usuario más exitoso del server";
+		const nickname = "el rey de los commits del server";
 		expect(repeatedPhrase(`imposible, ${nickname}`, [`ok ${nickname}`])).toBe(
-			"el usuario más exitoso del",
+			"el rey de los commits",
 		);
 		expect(
 			repeatedPhrase(`imposible, ${nickname}`, [`ok ${nickname}`], [`llámame ${nickname}`]),

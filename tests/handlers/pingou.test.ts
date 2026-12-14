@@ -245,7 +245,7 @@ describe("pingou discord messages", () => {
 		const build = (mentions: Record<string, unknown>) =>
 			buildIncoming(message({ content: "oye como vas?", mentions }) as never, client, deps);
 		expect(
-			(await build({ users: [{ id: "otro-bot", username: "Selfection", bot: true }] }))
+			(await build({ users: [{ id: "otro-bot", username: "otro_bot", bot: true }] }))
 				?.mentionsOthers,
 		).toBe(true);
 		expect((await build({ users: [], roles: ["123456789012345678"] }))?.mentionsOthers).toBe(true);

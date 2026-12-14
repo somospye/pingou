@@ -310,11 +310,11 @@ describe("pingou agent rules", () => {
 	test("rescues messages when the model writes the tools as text", async () => {
 		h.model.agent.push({
 			content:
-				'en #1\nenviar_mensaje: "cambiar a pingou cómo?"\nenviar_mensaje({"texto": "si es pa música mejor no"})',
+				'en #1\nenviar_mensaje: "qué cambiarías?"\nenviar_mensaje({"texto": "para música ya hay otros bots"})',
 		});
 		await ask("g-written", "@Pingou tu que opinas?");
 		const sent = h.port.sent.filter((m) => m.channelId === "g-written");
-		expect(sent.map((m) => m.text)).toEqual(["cambiar a pingou cómo?", "si es pa música mejor no"]);
+		expect(sent.map((m) => m.text)).toEqual(["qué cambiarías?", "para música ya hay otros bots"]);
 		expect(sent[0]?.replyTo).toBeDefined();
 		h.model.agent.push({ content: "quedarse_callado" });
 		await ask("g-written", "@Pingou nada");
