@@ -101,6 +101,8 @@ export interface PromptOptions {
 	emojis?: string[];
 	/** Quien le habla escribe con vos. */
 	vos?: boolean;
+	/** En un DM: quién escribe ahí. Solo sus notas privadas se pueden usar. */
+	dmAuthors?: ReadonlySet<string>;
 }
 
 /** Dónde está cuando es un hilo o un post de un foro, y cómo se lee. */
@@ -185,7 +187,8 @@ export async function buildSystemPrompt(ctx: PingouContext, o: PromptOptions): P
 	const lessons = await ctx.repo.activeLessons();
 	const peopleLines: string[] = [];
 	for (const person of o.people) {
-		const notes = await ctx.repo.userNotes(person.id, o.isDM);
+		// Lo que alguien contó por DM solo sale en su propio DM, nunca en el de otro
+		const notes = await ctx.repo.userNotes(person.id, o.isDM && !!o.dmAuthors?.has(person.id));
 		const about = lessons.filter((l) => l.scope === "user" && l.targetId === person.id);
 		// Lo último que dijo en otros canales públicos (nunca DMs): así sabe de
 		// quién hablan sin buscar

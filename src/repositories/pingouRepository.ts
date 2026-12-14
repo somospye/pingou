@@ -329,11 +329,14 @@ export class PingouRepository {
 	}
 
 	/**
-	 * Retención: borra mensajes, reacciones y trozos de charla guardados antes
-	 * de `before`. Devuelve cuántos mensajes borró.
+	 * Retención: borra mensajes, reacciones, recordatorios ya avisados y trozos
+	 * de charla guardados antes de `before`. Devuelve cuántos mensajes borró.
 	 */
 	async deleteOlderThan(before: number): Promise<number> {
 		await this.db.delete(pingouReactions).where(lt(pingouReactions.createdAt, before));
+		await this.db
+			.delete(pingouReminders)
+			.where(and(eq(pingouReminders.done, true), lt(pingouReminders.dueAt, before)));
 		await this.db
 			.update(pingouInterventions)
 			.set({ snippet: null })

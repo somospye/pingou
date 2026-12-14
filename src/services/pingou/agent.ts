@@ -225,6 +225,7 @@ async function buildTurn(ctx: PingouContext, req: AgentRequest) {
 		channel,
 		isDM: req.isDM,
 		people: await peopleIn(ctx, rows),
+		dmAuthors: new Set(rows.filter((m) => !m.isBot).map((m) => m.authorId)),
 		styleHint: req.styleHint,
 		visibleFrom: rows[0]?.n,
 		situation: guessSituation(rows),

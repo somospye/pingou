@@ -134,6 +134,35 @@ describe("pingou answers when it is talked to", () => {
 		expect((await h.repo.findChannel("post-1"))?.forumChecked).toBe(true);
 	});
 
+	test("private notes from a DM never show up in someone else's DM", async () => {
+		await h.repo.insertNote({
+			kind: "user",
+			ownerId: "user-ana",
+			ownerName: "ana",
+			text: "nota privada de ana",
+			private: true,
+			createdAt: 0,
+		});
+		await seed(h, { channelId: "dm-ana", channelName: "DM", isDM: true, content: "hola" });
+		h.model.agent.push(callTool("quedarse_callado", {}));
+		await h.service.handleMessage(
+			incoming(h, { channelId: "dm-ana", channelName: "DM", isDM: true, content: "te acuerdas?" }),
+		);
+		expect(h.model.lastPrompt()).toContain("nota privada de ana");
+		h.model.agent.push(callTool("quedarse_callado", {}));
+		await h.service.handleMessage(
+			incoming(h, {
+				channelId: "dm-leo",
+				channelName: "DM",
+				isDM: true,
+				authorId: "user-leo",
+				authorName: "leo",
+				content: "qué sabes de ana?",
+			}),
+		);
+		expect(h.model.lastPrompt()).not.toContain("nota privada de ana");
+	});
+
 	test("answers DMs and replies to its own messages", async () => {
 		h.model.agent.push(callTool("enviar_mensaje", { texto: "por privado" }));
 		await h.service.handleMessage(
@@ -907,7 +936,21 @@ describe("pingou background tasks and commands", () => {
 
 	test("deletes what is older than the retention", async () => {
 		await seed(h, { channelId: "ret", content: "viejo", createdAt: 0 });
+		await h.repo.addReminder({
+			channelId: "ret",
+			channelName: "ret",
+			userId: "user-ana",
+			userName: "ana",
+			text: "recordatorio viejo",
+			dueAt: 1,
+			createdAt: 0,
+		});
+		await h.repo.takeDueReminders(2);
 		expect(await h.service.applyRetention()).toBeGreaterThan(0);
+		const left = await h.database.query<{ n: number }>(
+			"select count(*)::int as n from pingou_reminders where channel_id = 'ret'",
+		);
+		expect(left[0]?.n).toBe(0);
 		expect(await h.repo.recentMessages("ret", 5)).toHaveLength(0);
 	});
 
