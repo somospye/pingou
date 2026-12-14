@@ -134,10 +134,13 @@ Para cambios futuros, agregá una nueva entrada a `MIGRATIONS` con SQL aditivo y
 La IA de Pingou es un agente con personalidad propia (`src/services/pingou/`). No responde solo a
 menciones: lee la charla, decide si le hablan a él y actúa con herramientas.
 
-- **¿Le hablan a él?** DMs y respuestas a sus mensajes, siempre. Si lo nombran ("pingou",
-  "pingu", un @), reglas gratis deciden los casos claros ("dile a pingou" no es para él) y el modelo
-  decide los dudosos viendo quién le responde a quién. En hilos y posts del foro donde ya habló,
-  el modelo mira si el mensaje sigue la charla con él, es para otra persona o cierra el tema.
+- **¿Le hablan a él?** Un @, un DM o una respuesta a sus mensajes, siempre. Si solo lo nombran
+  ("pingou", "pingu", "pingo", "pinguo", aunque esté mal escrito), el modelo decide con la charla
+  si le hablan o solo hablan de él. En hilos donde ya habló, unas reglas deciden si le siguen
+  hablando, si es para otra persona o si cierran el tema; el modelo solo decide los casos dudosos.
+- **Posts nuevos del foro** (categoría de foros): el aviso dice "alguien ya te atenderá" y debajo
+  Pingou lee el título, el mensaje, las imágenes y los archivos, investiga y responde como experto,
+  en un solo mensaje y sin jerga de chat.
 - **Agente con herramientas**: hablar, reaccionar, quedarse callado, buscar en internet, leer links
   y GitHub, versiones exactas de paquetes, ejecutar código (Wandbox), buscar en el historial,
   recordar cosas de la gente, notas propias, archivos, hilos, encuestas, recordatorios con día y
@@ -149,7 +152,11 @@ menciones: lee la charla, decide si le hablan a él y actúa con herramientas.
 - **Se mete solo** (solo con `ENABLE_MESSAGE_CONTENT`): espera a que el canal se calle, el modelo
   puntúa si vale la pena y elige un estilo. Mide cómo le fue (respuestas, reacciones, que lo
   manden a callar), ajusta cuándo se mete en cada canal y cada pocas intervenciones reflexiona y
-  escribe lecciones. También contesta posts del foro que nadie respondió.
+  escribe lecciones. Solo le pregunta al modelo si hay una señal (una pregunta, un error, un link,
+  lo nombran o, para reaccionar, risas) y como mucho una vez cada 10 min por canal.
+- **Ritmo de chat**: "escribiendo..." aparece solo cuando ya decidió mandar algo y dura según el
+  largo; cada línea sale como un mensaje aparte (el código y las listas van enteros). El modelo
+  razona en "low" para conversar (2-4 s por respuesta) y en "high" para foros y preguntas difíciles.
 - **Comandos**: `/pingou aprendido | callate | nivel | canal | excluir | dato | olvidar |
   reflexionar | ignorarme`. Los que cambian ajustes son solo para admins y mods.
 
