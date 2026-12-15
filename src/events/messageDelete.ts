@@ -8,6 +8,10 @@ export default createEvent({
 	async run(message, client) {
 		// Si el mensaje estaba en el starboard, su entrada se borra también
 		await getRuntime().services.starboard.remove(message.id);
+		// Y la IA olvida lo que había leído de ese mensaje
+		await getRuntime()
+			.pingou.forgetMessage(message.id)
+			.catch((error) => getRuntime().logger.error({ error }, "pingou failed to forget message"));
 		if (message.id !== message.channelId) return;
 		const channel = await client.channels.fetch(message.channelId).catch(() => null);
 		if (!channel?.isThread()) return;

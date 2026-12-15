@@ -142,42 +142,75 @@ export const CONFIG = {
 		],
 	},
 	AI: {
-		RESEARCH_PER_MINUTE: 5,
-		COOLDOWN_SECONDS: 8,
-		SHORT_WAIT_MS: 4_000,
-		RECENT_SOURCES_TTL_MS: 10 * 60 * 1000,
-		MAX_MERGED_SOURCES: 4,
-		MAX_TOKENS: { FAST: 1000, COMPLEX: 2000, VISION: 2000 },
-		TIMEOUT_MS: { FAST: 20_000, COMPLEX: 60_000, VISION: 60_000 },
-		HISTORY: { MAX_MESSAGES: 10, MAX_AGE_DAYS: 7, MAX_STORED_CHARS: 2_000 },
-		ATTACHMENTS: { MAX_TEXT_BYTES: 100_000, MAX_TEXT_CHARS: 8_000 },
-		MODELS: {
-			FAST: [
-				{ id: "nvidia/nemotron-3.5-lightning-30b-a3b" },
-				{ id: "nvidia/nemotron-3.5-bolt-e4b" },
-			],
-			COMPLEX: [
-				{ id: "nvidia/nemotron-3.5-super-vl-120b-a12b" },
-				{ id: "nvidia/nemotron-3-ultra-550b-a55b" },
-			],
-			VISION: [{ id: "nvidia/nemotron-3.5-super-vl-120b-a12b" }],
-		} as Record<
-			"FAST" | "COMPLEX" | "VISION",
-			ReadonlyArray<{ id: string; extra?: Record<string, unknown> }>
+		BOT_NAME: "Pingou",
+		/** Llamadas al modelo a la vez, como mucho. */
+		MAX_PARALLEL: 4,
+		/** Mensajes del canal que lee en cada turno. */
+		HISTORY_SIZE: 40,
+		/** En un hilo o post del foro lee más, y siempre el primer mensaje. */
+		THREAD_HISTORY_SIZE: 70,
+		/** Pasos del agente por turno (cada paso es una llamada al modelo). */
+		MAX_STEPS: 5,
+		/** GLM razona antes de responder: con menos tokens la respuesta se corta. */
+		MIN_MAX_TOKENS: 1_500,
+		TIMEOUT_MS: { main: 60_000, hard: 90_000, classify: 20_000, cheap: 20_000, reflect: 120_000 },
+		/**
+		 * Cuánto razona el modelo antes de responder. GLM viene en "max" por
+		 * defecto: tarda mucho más y gasta más sin responder mejor en un chat.
+		 */
+		REASONING: {
+			main: "low",
+			hard: "high",
+			classify: "low",
+			cheap: "low",
+			reflect: "high",
+		} as Readonly<
+			Record<"main" | "hard" | "classify" | "cheap" | "reflect", "low" | "high" | "max">
 		>,
-		URL_RANKING: [
-			{ pattern: /\bdocs?\.(?:[\w-]+\.)+\w+\//, score: 12 },
-			{ pattern: /developer\.mozilla\.org|mdn\b/, score: 10 },
-			{ pattern: /github\.com\/[^/]+\/[^/]+/, score: 8 },
-			{ pattern: /stackoverflow\.com\/questions/, score: 7 },
-			{ pattern: /wikipedia\.org\/wiki/, score: 6 },
-			{ pattern: /github\.io/, score: 5 },
-			{ pattern: /\b(?:\w+\.)+(?:io|dev)\b/, score: 3 },
-			{ pattern: /dev\.to|medium\.com|hashnode\.com/, score: 2 },
-			{ pattern: /pinterest|tiktok|facebook|instagram/, score: -8 },
-			{ pattern: /\/(?:tag|tags|category|categories)\//, score: -3 },
-			{ pattern: /[?&](?:utm_|fbclid|gclid|ref=)/, score: -2 },
-		] as ReadonlyArray<{ pattern: RegExp; score: number }>,
+		TIMING: {
+			/** Silencio que espera antes de evaluar si meterse. */
+			SILENCE_MS: 45_000,
+			/** Cuánto espera para medir cómo reaccionó la gente. */
+			OUTCOME_WINDOW_MS: 10 * 60_000,
+			/** "Personas activas" = escribieron en esta ventana. */
+			ACTIVE_WINDOW_MS: 10 * 60_000,
+			/** Cada cuánto revisa recordatorios, foros, mediciones y reflexión. */
+			SWEEP_MS: 30_000,
+			/** Reflexiona como mucho una vez cada... */
+			REFLECT_MIN_GAP_MS: 30 * 60_000,
+		},
+		/** Puntaje mínimo para reaccionar cuando todavía no le toca hablar. */
+		REACT_THRESHOLD: 6,
+		/** Mínimo de personas distintas hablando para meterse solo. */
+		MIN_PEOPLE: 2,
+		/** Reflexiona al juntar esta cantidad de intervenciones medidas nuevas. */
+		REFLECT_EVERY: 6,
+		/** Probabilidad de probar algo distinto en vez de lo que mejor funciona. */
+		EXPLORATION: 0.15,
+		LEVELS: {
+			bajo: { threshold: 8, cooldownMin: 40, maxPerHour: 1 },
+			medio: { threshold: 7, cooldownMin: 15, maxPerHour: 2 },
+			alto: { threshold: 6, cooldownMin: 6, maxPerHour: 4 },
+		},
+		/** Arranca metiéndose poco; si lo reciben bien, el aprendizaje lo suelta solo. */
+		DEFAULT_LEVEL: "bajo",
+		LIMITS: { THRESHOLD_MIN: 5, THRESHOLD_MAX: 9, COOLDOWN_MIN: 3, COOLDOWN_MAX: 120 },
+		/** Estilos que prueba cuando se mete sin que lo llamen. */
+		STYLES: {
+			reaccion: "Solo reacciona con un emoji, sin escribir.",
+			corto: "Una sola frase corta y directa.",
+			dato: "Aporta un dato concreto, un ejemplo o un link útil. Puedes buscar si hace falta.",
+			humor: "Con humor: un comentario gracioso que encaje con la charla, sin forzarlo.",
+			pregunta: "Comenta algo breve y haz una pregunta que invite a seguir la charla.",
+		} as Readonly<Record<string, string>>,
+		ATTACHMENTS: {
+			MAX_IMAGES: 3,
+			MAX_IMAGE_BYTES: 5 * 1024 * 1024,
+			MAX_TEXT_BYTES: 2 * 1024 * 1024,
+			MAX_TEXT_CHARS: 12_000,
+			MAX_AUDIO_BYTES: 25 * 1024 * 1024,
+			MAX_AUDIO_SECONDS: 5 * 60,
+		},
 	},
 } as const;
 

@@ -13,7 +13,6 @@ import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
 import { CUSTOM_IDS } from "@/discord/customIds";
-import { handleAiMention } from "@/events/messageCreate/aiMention";
 import messageDelete from "@/events/messageDelete";
 import { commandContext, componentContext, FakeClient, modalContext } from "../helpers/context";
 import { createTestDatabase, type TestDatabase } from "../helpers/db";
@@ -227,38 +226,6 @@ describe("more handlers", () => {
 		);
 		await new ThreadCloseButton().run(ctx);
 		expect(calls.writes.length).toBe(1);
-	});
-
-	test("aiMention handles forget requests and cooldowns", async () => {
-		const client = new FakeClient();
-		let reply = "";
-		const forget = {
-			channelId: "c",
-			guildId: "g",
-			content: "olvidame la conversación",
-			attachments: [],
-			author: { id: "u", username: "u" },
-			member: { displayName: "u" },
-			mentions: { users: [{ id: "bot" }] },
-			reply: async (payload: { content: string }) => {
-				reply = payload.content;
-			},
-			referencedMessage: null,
-		};
-		expect(await handleAiMention(forget as never, client.asClient())).toBe(true);
-		expect(reply).toContain("/olvidar");
-
-		await runtime.services.rateLimit.setCooldown("cooldown-user", "ai-mention", 10);
-		let wait = "";
-		const cooled = {
-			...forget,
-			author: { id: "cooldown-user", username: "cooldown-user" },
-			reply: async (payload: { content: string }) => {
-				wait = payload.content;
-			},
-		};
-		await handleAiMention(cooled as never, client.asClient());
-		expect(wait).toContain("Dejame pensar");
 	});
 
 	test("messageDelete ignores non-starter messages", async () => {

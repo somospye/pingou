@@ -196,21 +196,10 @@ describe("runtime services", () => {
 		);
 	});
 
-	test("rate limit and memory", async () => {
+	test("rate limit", async () => {
 		await runtime.services.rateLimit.setCooldown("user", "cmd", 60);
 		expect(await runtime.services.rateLimit.getCooldown("user", "cmd")).not.toBeNull();
 		expect(await runtime.services.rateLimit.claim("user", "research", 1, 60)).toEqual({ ok: true });
 		expect((await runtime.services.rateLimit.claim("user", "research", 1, 60)).ok).toBe(false);
-
-		await runtime.memory.record(
-			"user",
-			"channel",
-			"guild",
-			"hola sk-proj-abcdefghijklmnopqrstuvwxyz123456",
-			"respuesta",
-		);
-		const context = await runtime.memory.getContext("user", "channel");
-		expect(context[0]?.content).toContain("[CLAVE REDACTADA]");
-		expect(await runtime.memory.forget("user")).toBeGreaterThan(0);
 	});
 });

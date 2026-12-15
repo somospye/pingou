@@ -5,7 +5,6 @@ import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
 import { repNotificationCard } from "@/discord/cards";
-import { handleAiMention } from "@/events/messageCreate/aiMention";
 import { handleThanks } from "@/events/messageCreate/thanks";
 import { cardText } from "../helpers/cards";
 import { FakeClient } from "../helpers/context";
@@ -53,92 +52,6 @@ describe("event edge cases", () => {
 	afterAll(async () => {
 		resetRuntime();
 		await database.close();
-	});
-
-	test("aiMention tells the user when a question is already running", async () => {
-		const client = new FakeClient();
-		const originalAsk = runtime.ai.ask;
-		let release = (): void => {};
-		runtime.ai.ask = (async () => {
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
-			return {
-				text: "listo",
-				sources: [],
-				refused: false,
-				failed: false,
-				redacted: false,
-				tier: "FAST" as const,
-			};
-		}) as typeof runtime.ai.ask;
-
-		const busy = { id: "busy-user", username: "busy" };
-		const first = handleAiMention(
-			mention({ author: busy, reply: async () => {} }) as never,
-			client.asClient(),
-		);
-		// Let the first call reach the provider before sending the second.
-		await new Promise((resolve) => setTimeout(resolve, 10));
-
-		let reply = "";
-		await handleAiMention(
-			mention({
-				author: busy,
-				reply: async (payload: { content: string }) => {
-					reply = payload.content;
-				},
-			}) as never,
-			client.asClient(),
-		);
-		release();
-		await first;
-		expect(reply).toContain("Dame un momento");
-		runtime.ai.ask = originalAsk;
-	});
-
-	test("aiMention reports unreadable attachments", async () => {
-		const client = new FakeClient();
-		const message = mention({
-			author: { id: "attach-user", username: "attach" },
-			content: "mirá esto",
-			attachments: [
-				{
-					url: "https://cdn/x.bin",
-					filename: "x.bin",
-					contentType: "application/octet-stream",
-					size: 10,
-				},
-			],
-		});
-		await handleAiMention(message as never, client.asClient());
-		const sent = JSON.stringify(client.calls.messages);
-		expect(sent.length).toBeGreaterThan(0);
-	});
-
-	test("aiMention adds a sources button when two sources are used", async () => {
-		const client = new FakeClient();
-		const originalAsk = runtime.ai.ask;
-		runtime.ai.ask = (async () => ({
-			text: "Respuesta",
-			sources: ["https://a.dev", "https://b.dev"],
-			refused: false,
-			failed: false,
-			redacted: false,
-			tier: "FAST" as const,
-		})) as typeof runtime.ai.ask;
-		const replies: string[] = [];
-		await handleAiMention(
-			mention({
-				author: { id: "sources-user", username: "sources" },
-				reply: async (payload: { content: string; components?: unknown }) => {
-					replies.push(JSON.stringify(payload));
-				},
-			}) as never,
-			client.asClient(),
-		);
-		expect(replies.join(" | ")).toContain("Ver fuentes");
-		runtime.ai.ask = originalAsk;
 	});
 
 	test("thanks resolves the receiver from a reply", async () => {

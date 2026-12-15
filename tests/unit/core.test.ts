@@ -2,19 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { assertConfig, CONFIG } from "@/config/constants";
 import { FakeClock, systemClock } from "@/core/clock";
 import { getRuntime, resetRuntime, setRuntime, tryGetRuntime } from "@/core/container";
-import {
-	AppError,
-	err,
-	errorMessage,
-	isErr,
-	isOk,
-	isRateLimit,
-	ok,
-	ProviderError,
-	UserFacingError,
-} from "@/core/errors";
+import { AppError, err, errorMessage, isErr, isOk, ok, UserFacingError } from "@/core/errors";
 import { createDatabase } from "@/database/client";
-import { startTyping } from "@/utils/aiReply";
 
 describe("errors", () => {
 	test("result helpers", () => {
@@ -31,15 +20,9 @@ describe("errors", () => {
 		expect(app.code).toBe("X");
 		expect(app.cause).toBeInstanceOf(Error);
 		expect(new UserFacingError("hola").name).toBe("UserFacingError");
-		const provider = new ProviderError("down", { status: 429, retryable: true });
-		expect(provider.status).toBe(429);
-		expect(provider.retryable).toBe(true);
-		expect(errorMessage(provider)).toBe("down");
+		expect(errorMessage(new Error("down"))).toBe("down");
+		expect(errorMessage("texto")).toBe("texto");
 		expect(errorMessage(42)).toBe("42");
-		expect(isRateLimit(provider)).toBe(true);
-		expect(isRateLimit({ status: 429 })).toBe(true);
-		expect(isRateLimit(new Error("rate limit"))).toBe(true);
-		expect(isRateLimit(new Error("nope"))).toBe(false);
 	});
 });
 
@@ -92,23 +75,5 @@ describe("database client", () => {
 		const handle = createDatabase("postgres://user:pass@127.0.0.1:1/db");
 		expect(handle.pool.options.max).toBe(10);
 		await handle.close();
-	});
-});
-
-describe("typing indicator", () => {
-	test("sends and stops", async () => {
-		let calls = 0;
-		const stop = startTyping(
-			{
-				channels: {
-					typing: async () => {
-						calls += 1;
-					},
-				},
-			},
-			"channel",
-		);
-		await stop();
-		expect(calls).toBe(1);
 	});
 });

@@ -22,21 +22,6 @@ export class UserFacingError extends AppError {
 	}
 }
 
-export class ProviderError extends AppError {
-	override name = "ProviderError";
-	readonly status: number | undefined;
-	readonly retryable: boolean;
-
-	constructor(
-		message: string,
-		options: { status?: number; retryable?: boolean; cause?: unknown } = {},
-	) {
-		super(message, "PROVIDER_ERROR", { cause: options.cause });
-		this.status = options.status;
-		this.retryable = options.retryable ?? false;
-	}
-}
-
 export function errorMessage(error: unknown): string {
 	if (error instanceof Error) return error.message;
 	if (typeof error === "string") return error;
@@ -45,12 +30,4 @@ export function errorMessage(error: unknown): string {
 	} catch {
 		return "Unknown error";
 	}
-}
-
-export function isRateLimit(error: unknown): boolean {
-	if (error instanceof ProviderError) return error.status === 429;
-	if (typeof error === "object" && error !== null && "status" in error) {
-		return (error as { status?: unknown }).status === 429;
-	}
-	return /rate limit|quota/i.test(errorMessage(error));
 }

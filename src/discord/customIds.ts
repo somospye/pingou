@@ -1,8 +1,4 @@
 export const CUSTOM_IDS = {
-	aiSources: (key: string) => `ai-sources:${key}`,
-	aiForumReply: "foro-respuesta-ia",
-	aiForgetConfirm: (userId: string) => `ai-forget-ok:${userId}`,
-	aiForgetCancel: "ai-forget-no",
 	bumpToggle: "bump-role-toggle",
 	casePrev: (userId: string, page: number) => `case-prev_${userId}_${page}`,
 	caseNext: (userId: string, page: number) => `case-next_${userId}_${page}`,
@@ -44,16 +40,6 @@ export function parseSuggestionDelete(customId: string): string | null {
 }
 
 export type ThreadNoticeKind = "job" | "service" | "project";
-
-export function parseAiSources(customId: string): string | null {
-	const match = /^ai-sources:([a-f0-9]{8})$/.exec(customId);
-	return match?.[1] ?? null;
-}
-
-export function parseAiForgetConfirm(customId: string): string | null {
-	const match = /^ai-forget-ok:(\d{17,20})$/.exec(customId);
-	return match?.[1] ?? null;
-}
 
 export function parseCaseButton(
 	customId: string,

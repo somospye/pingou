@@ -220,4 +220,128 @@ export const MIGRATIONS: readonly Migration[] = [
 			`DELETE FROM ad_posts`,
 		],
 	},
+	{
+		id: "0005_pingou_ai",
+		statements: [
+			`CREATE TABLE IF NOT EXISTS pingou_messages (
+				n bigserial PRIMARY KEY NOT NULL,
+				id varchar(64) NOT NULL,
+				channel_id varchar(64) NOT NULL,
+				channel_name text,
+				author_id varchar(64) NOT NULL,
+				author_name text NOT NULL,
+				is_bot boolean DEFAULT false NOT NULL,
+				content text NOT NULL,
+				reply_to varchar(64),
+				mentions_bot boolean DEFAULT false NOT NULL,
+				is_dm boolean DEFAULT false NOT NULL,
+				created_at bigint NOT NULL
+			)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS pingou_messages_id_idx ON pingou_messages (id)`,
+			`CREATE INDEX IF NOT EXISTS pingou_messages_channel_idx ON pingou_messages (channel_id, n)`,
+			`CREATE INDEX IF NOT EXISTS pingou_messages_author_idx ON pingou_messages (author_id)`,
+			`CREATE INDEX IF NOT EXISTS pingou_messages_created_idx ON pingou_messages (created_at)`,
+			`CREATE TABLE IF NOT EXISTS pingou_reactions (
+				message_id varchar(64) NOT NULL,
+				channel_id varchar(64) NOT NULL,
+				user_id varchar(64) NOT NULL,
+				emoji varchar(128) NOT NULL,
+				created_at bigint NOT NULL,
+				PRIMARY KEY (message_id, user_id, emoji)
+			)`,
+			`CREATE TABLE IF NOT EXISTS pingou_channels (
+				channel_id varchar(64) PRIMARY KEY NOT NULL,
+				name text,
+				description text DEFAULT '' NOT NULL,
+				excluded boolean DEFAULT false NOT NULL,
+				level varchar(16) NOT NULL,
+				threshold double precision NOT NULL,
+				cooldown_min double precision NOT NULL,
+				max_per_hour integer NOT NULL,
+				muted_until bigint DEFAULT 0 NOT NULL,
+				last_spoke_at bigint DEFAULT 0 NOT NULL,
+				last_eval_n bigint DEFAULT 0 NOT NULL,
+				summary text DEFAULT '' NOT NULL,
+				summary_upto bigint DEFAULT 0 NOT NULL,
+				kind varchar(16) DEFAULT 'text' NOT NULL,
+				parent_name text,
+				owner_id varchar(64),
+				forum_checked boolean DEFAULT false NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS pingou_notes (
+				id serial PRIMARY KEY NOT NULL,
+				kind varchar(16) NOT NULL,
+				owner_id varchar(64),
+				owner_name text,
+				text text NOT NULL,
+				private boolean DEFAULT false NOT NULL,
+				created_at bigint NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS pingou_notes_owner_idx ON pingou_notes (kind, owner_id)`,
+			`CREATE TABLE IF NOT EXISTS pingou_interventions (
+				id serial PRIMARY KEY NOT NULL,
+				channel_id varchar(64) NOT NULL,
+				created_at bigint NOT NULL,
+				trigger varchar(16) NOT NULL,
+				action varchar(16) NOT NULL,
+				style varchar(32),
+				score double precision,
+				threshold double precision,
+				explored boolean DEFAULT false NOT NULL,
+				model text,
+				bot_message_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+				target_message_id varchar(64),
+				snippet text,
+				muted boolean DEFAULT false NOT NULL,
+				outcome double precision,
+				outcome_detail text,
+				measured_at bigint
+			)`,
+			`CREATE INDEX IF NOT EXISTS pingou_interventions_channel_idx ON pingou_interventions (channel_id, created_at)`,
+			`CREATE TABLE IF NOT EXISTS pingou_lessons (
+				id serial PRIMARY KEY NOT NULL,
+				scope varchar(16) NOT NULL,
+				target_id varchar(64),
+				target_name text,
+				text text NOT NULL,
+				created_at bigint NOT NULL,
+				active boolean DEFAULT true NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS pingou_events (
+				id serial PRIMARY KEY NOT NULL,
+				created_at bigint NOT NULL,
+				channel_id varchar(64),
+				text text NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS pingou_usage (
+				day varchar(10) NOT NULL,
+				model text NOT NULL,
+				calls integer DEFAULT 0 NOT NULL,
+				tokens_in bigint DEFAULT 0 NOT NULL,
+				tokens_out bigint DEFAULT 0 NOT NULL,
+				cost double precision DEFAULT 0 NOT NULL,
+				PRIMARY KEY (day, model)
+			)`,
+			`CREATE TABLE IF NOT EXISTS pingou_ignored_users (
+				user_id varchar(64) PRIMARY KEY NOT NULL,
+				created_at bigint NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS pingou_reminders (
+				id serial PRIMARY KEY NOT NULL,
+				channel_id varchar(64) NOT NULL,
+				channel_name text,
+				user_id varchar(64) NOT NULL,
+				user_name text NOT NULL,
+				text text NOT NULL,
+				due_at bigint NOT NULL,
+				created_at bigint NOT NULL,
+				done boolean DEFAULT false NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS pingou_reminders_due_idx ON pingou_reminders (done, due_at)`,
+			`CREATE TABLE IF NOT EXISTS pingou_meta (
+				key varchar(64) PRIMARY KEY NOT NULL,
+				value text NOT NULL
+			)`,
+		],
+	},
 ];

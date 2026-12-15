@@ -12,7 +12,12 @@ describe("config", () => {
 		const env = parseEnv({ BOT_TOKEN: "token", POSTGRES_URL: "postgres://db" });
 		expect(env.NODE_ENV).toBe("development");
 		expect(env.PORT).toBe(4444);
-		expect(env.FEATURE_RESEARCH).toBe(true);
+		expect(env.AI_BASE_URL).toBe("https://openrouter.ai/api/v1");
+		expect(env.AI_MODEL).toBe("z-ai/glm-5.3-flash");
+		expect(env.AI_TEXT_PROVIDERS).toEqual(["relace"]);
+		expect(env.AI_VISION_PROVIDERS).toEqual(["wafer"]);
+		expect(env.AI_FORUM_REPLY_MIN).toBe(15);
+		expect(env.AI_AWAY_BREAKS).toBe(true);
 		expect(env.RUN_MIGRATIONS).toBe(false);
 	});
 
@@ -21,10 +26,12 @@ describe("config", () => {
 			BOT_TOKEN: "token",
 			POSTGRES_URL: "postgres://db",
 			RUN_MIGRATIONS: "true",
-			AI_MODEL_FAST: "a, b,,",
+			AI_TEXT_PROVIDERS: "a, b,,",
+			AI_AWAY_BREAKS: "0",
 		});
 		expect(env.RUN_MIGRATIONS).toBe(true);
-		expect(env.AI_MODEL_FAST).toEqual(["a", "b"]);
+		expect(env.AI_TEXT_PROVIDERS).toEqual(["a", "b"]);
+		expect(env.AI_AWAY_BREAKS).toBe(false);
 	});
 
 	test("rejects missing secrets", () => {

@@ -8,7 +8,12 @@ import {
 	timestamp,
 	varchar,
 } from "drizzle-orm/pg-core";
-import type { AiSource, ChatTurn } from "@/core/types";
+
+/**
+ * Tablas de la IA anterior. Ya no las usa nada, pero se siguen declarando para
+ * que drizzle-kit no proponga borrarlas: las migraciones nunca hacen DROP y
+ * los datos se quedan hasta que alguien decida qué hacer con ellos.
+ */
 
 export const aiHistoryRoleEnum = pgEnum("ai_history_role", ["user", "assistant"]);
 
@@ -19,7 +24,7 @@ export const aiHistory = pgTable(
 		userId: varchar("user_id", { length: 64 }).notNull(),
 		guildId: varchar("guild_id", { length: 64 }),
 		channelId: varchar("channel_id", { length: 64 }),
-		role: aiHistoryRoleEnum("role").$type<ChatTurn["role"]>().notNull(),
+		role: aiHistoryRoleEnum("role").$type<"user" | "assistant">().notNull(),
 		content: text("content").notNull(),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 	},
@@ -34,6 +39,6 @@ export const aiSources = pgTable("ai_sources", {
 
 export const aiRecentSources = pgTable("ai_recent_sources", {
 	userId: varchar("user_id", { length: 64 }).primaryKey(),
-	sources: jsonb("sources").$type<AiSource[]>().notNull(),
+	sources: jsonb("sources").$type<Array<{ url: string; content: string }>>().notNull(),
 	expiresAt: timestamp("expires_at").notNull(),
 });

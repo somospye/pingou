@@ -4,7 +4,6 @@ import { parseEnv } from "@/config/env";
 import { FakeClock } from "@/core/clock";
 import { createRuntime, type Runtime, resetRuntime, setRuntime } from "@/core/container";
 import { silentLogger } from "@/core/logger";
-import { CUSTOM_IDS } from "@/discord/customIds";
 import guildCreate from "@/events/guildCreate";
 import guildMemberAdd from "@/events/guildMemberAdd";
 import guildMemberRemove from "@/events/guildMemberRemove";
@@ -182,7 +181,8 @@ describe("events smoke", () => {
 		expect(
 			client.calls.messages.some((entry) => (entry as { kind?: string }).kind === "send"),
 		).toBe(true);
-		expect(JSON.stringify(client.calls.messages)).toContain(CUSTOM_IDS.aiForumReply);
+		// El aviso de bienvenida ya no lleva el botón de la IA anterior
+		expect(JSON.stringify(client.calls.messages)).not.toContain("foro-respuesta-ia");
 	});
 
 	test("reaction events ignore unrelated emojis", async () => {

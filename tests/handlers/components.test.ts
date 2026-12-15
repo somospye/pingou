@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import AIReplyButton from "@/components/aiReply";
-import AISourceButton from "@/components/aiSourceButton";
 import BumpRoleButton from "@/components/bumpRoleButton";
 import JobModal from "@/components/jobModal";
 import MovePostVoteButton from "@/components/movePostVoteButton";
@@ -38,17 +36,6 @@ describe("components smoke", () => {
 	afterAll(async () => {
 		resetRuntime();
 		await database.close();
-	});
-
-	test("aiSourceButton explains expired keys", async () => {
-		const missing = componentContext(CUSTOM_IDS.aiSources("abcdef12"));
-		await new AISourceButton().run(missing.ctx);
-		expect(JSON.stringify(missing.calls.writes[0])).toContain("ya no están disponibles");
-
-		await runtime.memory.saveSources("abcdef12", ["https://a.dev", "https://b.dev"]);
-		const found = componentContext(CUSTOM_IDS.aiSources("abcdef12"));
-		await new AISourceButton().run(found.ctx);
-		expect(JSON.stringify(found.calls.writes[0])).toContain("https://a.dev");
 	});
 
 	test("bumpRoleButton toggles the reminder role", async () => {
@@ -156,30 +143,7 @@ describe("components smoke", () => {
 		expect(opened).toBe(true);
 	});
 
-	test("aiReplyButton disables itself and posts the AI answer", async () => {
-		const originalAsk = runtime.ai.ask;
-		runtime.ai.ask = (async () => ({
-			text: "Respuesta desde el foro",
-			sources: [],
-			refused: false,
-			failed: false,
-			redacted: false,
-			tier: "FAST" as const,
-		})) as typeof runtime.ai.ask;
-		const client = new FakeClient();
-		const { ctx, calls } = componentContext(
-			CUSTOM_IDS.aiForumReply,
-			{ client: client.asClient(), channelId: "thread" },
-			client,
-		);
-		await new AIReplyButton().run(ctx);
-		expect(calls.updates.length).toBe(1);
-		expect(JSON.stringify(client.calls.messages)).toContain("Respuesta desde el foro");
-		runtime.ai.ask = originalAsk;
-	});
-
 	test("unknown or malformed custom ids are not handled", async () => {
-		expect(new AISourceButton().filter(componentContext("ai-sources:zzz").ctx)).toBe(false);
 		expect(new JobModal().filter(modalContext("job-modal-other", {}).ctx)).toBe(false);
 		expect(new ThreadReportButton().filter(componentContext("thread-report:bad").ctx)).toBe(false);
 		void TARGET;

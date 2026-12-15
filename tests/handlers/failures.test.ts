@@ -10,7 +10,6 @@ import { silentLogger } from "@/core/logger";
 import { CUSTOM_IDS } from "@/discord/customIds";
 import guildMemberAdd from "@/events/guildMemberAdd";
 import { handleAdGuard } from "@/events/messageCreate/adGuard";
-import { handleAiMention } from "@/events/messageCreate/aiMention";
 import messageDelete from "@/events/messageDelete";
 import threadCreate from "@/events/threadCreate";
 import { componentContext, FakeClient } from "../helpers/context";
@@ -184,23 +183,5 @@ describe("failure paths", () => {
 		);
 		await new ReportModal().run(ctx as never);
 		expect(calls.writes.length).toBe(1);
-	});
-
-	test("aiMention survives reply failures", async () => {
-		const client = new FakeClient();
-		const message = {
-			channelId: "c",
-			guildId: "g",
-			content: "hola",
-			attachments: [],
-			author: { id: "reply-fail", username: "u" },
-			member: { displayName: "u" },
-			mentions: { users: [{ id: "bot" }] },
-			reply: async () => {
-				throw new Error("cannot reply");
-			},
-			referencedMessage: null,
-		};
-		expect(await handleAiMention(message as never, client.asClient())).toBe(true);
 	});
 });

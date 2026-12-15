@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { estimateComplexity, needsFreshInfo } from "@/utils/aiComplexity";
-import { cleanAiText, splitForDiscord, withSingleSource } from "@/utils/aiReply";
 import { getPeriodStart } from "@/utils/date";
 import {
 	formatDuration,
@@ -55,62 +53,5 @@ describe("cleanString", () => {
 	test("dedents and preserves blank lines", () => {
 		const value = cleanString`\n		line one\n\n		line two\n	`;
 		expect(value).toBe("line one\n\nline two");
-	});
-});
-
-describe("discord text", () => {
-	test("splits by 2000 chars and keeps chunks bounded", () => {
-		const chunks = splitForDiscord("a".repeat(4500));
-		expect(chunks.length).toBeGreaterThan(1);
-		for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(2000);
-	});
-
-	test("keeps emoji intact", () => {
-		const text = `${"😀".repeat(1200)}`;
-		const chunks = splitForDiscord(text);
-		expect(chunks.join("")).toBe(text);
-	});
-
-	test("closes and reopens fences", () => {
-		const text = `\`\`\`ts\n${"const x = 1;\n".repeat(200)}\`\`\``;
-		const chunks = splitForDiscord(text);
-		expect(chunks.length).toBeGreaterThan(1);
-		expect(chunks[0]?.trimEnd().endsWith("```")).toBe(true);
-		expect(chunks[1]?.startsWith("```ts")).toBe(true);
-	});
-
-	test("removes citations outside code and hides previews", () => {
-		const input = "Mirá [1] esto [2] y https://example.com\n```ts\nconst a = [1];\n```";
-		const output = cleanAiText(input);
-		expect(output).toContain("Mirá esto y <https://example.com>");
-		expect(output).toContain("const a = [1];");
-	});
-
-	test("adds a single source", () => {
-		expect(withSingleSource("hola", ["https://a.dev"])).toBe("hola\n-# Fuente: <https://a.dev>");
-		expect(withSingleSource("hola", ["a", "b"])).toBe("hola");
-	});
-});
-
-describe("complexity and freshness", () => {
-	test("detects complex questions", () => {
-		expect(estimateComplexity("```ts\nconst x = 1\n```")).toBe("complex");
-		expect(estimateComplexity("a".repeat(400))).toBe("complex");
-		expect(estimateComplexity("revisá mi código, no funciona")).toBe("complex");
-	});
-
-	test("detects simple questions", () => {
-		expect(estimateComplexity("hola")).toBe("simple");
-		expect(estimateComplexity("qué es un closure")).toBe("simple");
-	});
-
-	test("leaves mid questions undecided", () => {
-		expect(estimateComplexity("cómo hago un formulario de contacto en html y css")).toBeNull();
-	});
-
-	test("detects fresh information", () => {
-		expect(needsFreshInfo("qué pasó con la última versión de Bun")).toBe(true);
-		expect(needsFreshInfo("cuánto cuesta el dólar hoy")).toBe(true);
-		expect(needsFreshInfo("cómo invierto un string en python")).toBe(false);
 	});
 });
