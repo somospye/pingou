@@ -123,7 +123,7 @@ export const TOOLS: ToolDef[] = [
 	),
 	tool(
 		"recordar",
-		"Guarda algo que una persona contó de sí misma, para acordarte en otras conversaciones (qué estudia, en qué trabaja, logros, qué le gusta o le molesta). Solo cosas de esa persona: los chistes internos o costumbres del server van con nota_personal. No guardes lo que te preguntan ni de qué se habló.",
+		"Guarda algo que una persona te contó a ti de sí misma, para acordarte en otras conversaciones (qué estudia, en qué trabaja, logros, qué le gusta o le molesta). Solo cosas de esa persona: los chistes internos o costumbres del server van con nota_personal. No guardes lo que te preguntan ni de qué se habló.",
 		{
 			persona: { type: "string", description: "Nombre de la persona" },
 			nota: {
@@ -558,15 +558,20 @@ async function remember(
 		return "No guardado: eso es trivial, guarda solo lo que la persona cuenta de sí misma";
 	}
 	const wanted = person.replace(/^@/, "").toLowerCase();
-	const fromConversation = [...s.refs.values()].find(
+	const theirs = [...s.refs.values()].filter(
 		(m) => !m.isBot && m.authorName.toLowerCase() === wanted,
 	);
+	const fromConversation = theirs[0];
 	const who = fromConversation
 		? { id: fromConversation.authorId, name: fromConversation.authorName }
 		: await ctx.repo.findPerson(person);
 	if (!who) return `Error: no conozco a ${person}`;
 	if (await ctx.repo.isIgnored(who.id)) {
 		return `No guardado: ${who.name} pidió que no guardes nada sobre esa persona`;
+	}
+	// Lo que oye de pasada no se anota: Discord prohíbe perfilar usuarios
+	if (!theirs.some((m) => m.mentionsBot || m.isDm)) {
+		return `No guardado: ${who.name} no te lo contó a ti. Solo guardas lo que alguien te cuenta de sí mismo`;
 	}
 	const id = await addNote(ctx, "user", note, {
 		ownerId: who.id,

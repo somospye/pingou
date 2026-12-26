@@ -195,13 +195,16 @@ export const CONFIG = {
 		/** Arranca metiéndose poco; si lo reciben bien, el aprendizaje lo suelta solo. */
 		DEFAULT_LEVEL: "bajo",
 		LIMITS: { THRESHOLD_MIN: 5, THRESHOLD_MAX: 9, COOLDOWN_MIN: 3, COOLDOWN_MAX: 120 },
-		/** Estilos que prueba cuando se mete sin que lo llamen. */
+		/**
+		 * Estilos que prueba cuando se mete sin que lo llamen. Ninguno busca alargar
+		 * la charla: Discord prohíbe los mensajes automáticos para mantener activo
+		 * un server (Developer Policy, regla 13).
+		 */
 		STYLES: {
 			reaccion: "Solo reacciona con un emoji, sin escribir.",
 			corto: "Una sola frase corta y directa.",
 			dato: "Aporta un dato concreto, un ejemplo o un link útil. Puedes buscar si hace falta.",
 			humor: "Con humor: un comentario gracioso que encaje con la charla, sin forzarlo.",
-			pregunta: "Comenta algo breve y haz una pregunta que invite a seguir la charla.",
 		} as Readonly<Record<string, string>>,
 		ATTACHMENTS: {
 			MAX_IMAGES: 3,

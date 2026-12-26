@@ -554,17 +554,28 @@ describe("pingou tools", () => {
 	});
 
 	test("searches the history and remembers people", async () => {
-		const s = turnState(h, "tool", new Map());
-		expect(await runTool(h.ctx, "buscar_historial", '{"texto": "leo docker"}', s)).toContain(
+		// Sin mensajes a la vista: el historial no repite lo que ya está leyendo
+		const blank = turnState(h, "tool", new Map());
+		expect(await runTool(h.ctx, "buscar_historial", '{"texto": "leo docker"}', blank)).toContain(
 			"uso docker",
 		);
-		expect(await runTool(h.ctx, "buscar_historial", '{"texto": "kubernetes"}', s)).toBe(
+		expect(await runTool(h.ctx, "buscar_historial", '{"texto": "kubernetes"}', blank)).toBe(
 			"No encontré nada",
 		);
-		expect(await runTool(h.ctx, "buscar_historial", '{"texto": "a b"}', s)).toContain("3 letras");
+		expect(await runTool(h.ctx, "buscar_historial", '{"texto": "a b"}', blank)).toContain(
+			"3 letras",
+		);
+		const rows = await h.repo.recentMessages("tool", 20);
+		const s = turnState(h, "tool", new Map(rows.map((row) => [row.n, row])));
+		// Lo dijo en el canal, pero no se lo contaba a él: no se anota
 		expect(
 			await runTool(h.ctx, "recordar", '{"persona": "leo", "nota": "trabaja con docker"}', s),
-		).toContain("guardado");
+		).toContain("no te lo contó a ti");
+		expect(await h.repo.userNotes("user-leo", false)).toHaveLength(0);
+		for (const row of rows) if (row.authorName === "leo") row.mentionsBot = true;
+		expect(
+			await runTool(h.ctx, "recordar", '{"persona": "leo", "nota": "trabaja con docker"}', s),
+		).toStartWith("guardado");
 		expect(
 			await runTool(h.ctx, "recordar", '{"persona": "leo", "nota": "preguntó por git"}', s),
 		).toContain("trivial");
@@ -729,6 +740,16 @@ describe("pingou speaks up on its own and learns", () => {
 		expect(
 			await h.repo.lastInterventionAt("s-1", { trigger: "espontaneo", action: "message" }),
 		).toBeGreaterThan(0);
+	});
+
+	test("does not keep personal news it only overheard", async () => {
+		await seed(h, { channelId: "s-news", authorId: "user-leo", authorName: "leo", content: "ey" });
+		await seed(h, { channelId: "s-news", content: "me contrataron, alguien sabe de contratos?" });
+		h.model.json.push({ puntaje: 9, tema: "trabajo", emoji: "🎉", aporte: "revisar el contrato" });
+		h.model.agent.push(callTool("enviar_mensaje", { texto: "que te lo den por escrito" }));
+		await h.service.evaluate(h.port, "s-news", "general");
+		expect(h.port.sent.at(-1)?.text).toBe("que te lo den por escrito");
+		expect(await h.repo.userNotes("user-ana", false)).toHaveLength(0);
 	});
 
 	test("only reacts while it is still in cooldown", async () => {
@@ -998,6 +1019,34 @@ describe("pingou background tasks and commands", () => {
 		expect((await h.repo.findChannel("cmd"))?.threshold).toBe(8);
 		expect(await h.service.forget("todo", "cmd", "x")).toContain("Olvidé todo");
 		expect(await h.repo.activeLessons()).toHaveLength(0);
+	});
+});
+
+describe("voice messages", () => {
+	test("are only transcribed when they are for the bot or it is in the chat", async () => {
+		const h = await createPingouHarness();
+		const voice = { authorId: "user-ana", isDM: false, mentionsBot: false, content: "" };
+		expect(await h.service.mayTranscribe("audios", voice)).toBe(false);
+		expect(await h.service.mayTranscribe("audios", { ...voice, isDM: true })).toBe(true);
+		expect(await h.service.mayTranscribe("audios", { ...voice, mentionsBot: true })).toBe(true);
+		await h.repo.saveMessage({
+			id: "bot-audio",
+			channelId: "audios",
+			channelName: "audios",
+			authorId: "bot",
+			authorName: "Pingou",
+			isBot: true,
+			content: "cuéntame",
+			replyTo: null,
+			mentionsBot: false,
+			isDm: false,
+			createdAt: h.clock.now().getTime(),
+		});
+		expect(await h.service.mayTranscribe("otro", { ...voice, replyToId: "bot-audio" })).toBe(true);
+		expect(await h.service.mayTranscribe("audios", voice)).toBe(true);
+		h.clock.advance(31 * MIN);
+		expect(await h.service.mayTranscribe("audios", voice)).toBe(false);
+		await h.close();
 	});
 });
 

@@ -32,6 +32,10 @@ const MAX_DIRECT_PER_MINUTE = 5;
 /** Como mucho una pregunta al modelo cada tanto por canal sobre si meterse. */
 const SCORE_GAP_MS = 10 * 60_000;
 const RECENT_MEDIA = 30;
+/** Cuánto sigue abierta una charla después de lo último que dijo el bot. */
+const OPEN_TALK_MS = 30 * 60_000;
+/** Lo que se sabe de un mensaje antes de abrir sus adjuntos. */
+type Envelope = Pick<Incoming, "authorId" | "isDM" | "mentionsBot" | "replyToId" | "content">;
 /** Tras un mensaje de alguien que usó /pingou ignorarme, no se mete en ese canal. */
 const IGNORED_TALK_MS = 10 * 60_000;
 
@@ -92,11 +96,22 @@ export class PingouService {
 	 * Quien usó /pingou ignorarme solo existe para el bot cuando le habla a él.
 	 * Se pregunta antes de bajar adjuntos o transcribir audios.
 	 */
-	async mayRead(
-		m: Pick<Incoming, "authorId" | "isDM" | "mentionsBot" | "replyToId" | "content">,
-	): Promise<boolean> {
+	async mayRead(m: Envelope): Promise<boolean> {
+		return (await this.speaksToBot(m)) || !(await this.ctx.repo.isIgnored(m.authorId));
+	}
+
+	/**
+	 * Un audio solo sale a transcribirse si es para el bot o si él está en esa
+	 * charla: los de los demás no se mandan a ningún lado.
+	 */
+	async mayTranscribe(channelId: string, m: Envelope): Promise<boolean> {
+		if (await this.speaksToBot(m)) return true;
+		const last = await this.ctx.repo.lastBotMessageAt(channelId);
+		return !!last && nowMs(this.ctx) - last < OPEN_TALK_MS;
+	}
+
+	private async speaksToBot(m: Envelope): Promise<boolean> {
 		if (m.isDM || m.mentionsBot || calledByName(m.content, this.ctx.settings.aliases)) return true;
-		if (!(await this.ctx.repo.isIgnored(m.authorId))) return true;
 		return !!m.replyToId && (await this.ctx.repo.getMessage(m.replyToId))?.isBot === true;
 	}
 
@@ -316,7 +331,7 @@ export class PingouService {
 		);
 		// Charla abierta: lo último del canal es suyo y fue hace menos de 30 min
 		const last = recent.at(-1);
-		if (last?.isBot && now - last.createdAt < 30 * 60_000) {
+		if (last?.isBot && now - last.createdAt < OPEN_TALK_MS) {
 			const before = recent
 				.slice(0, -1)
 				.filter((r) => !r.isBot)

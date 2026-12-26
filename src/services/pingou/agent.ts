@@ -478,9 +478,10 @@ export async function runAgent(ctx: PingouContext, req: AgentRequest): Promise<A
 		if (done && didSomething && !rejected) break;
 	}
 
-	// Contó algo personal importante y el modelo no lo guardó: se guarda tal cual
+	// Le contó algo personal importante y el modelo no lo guardó: se guarda tal cual
 	if (
 		lastHuman &&
+		(lastHuman.mentionsBot || req.isDM) &&
 		!state.toolsUsed.includes("recordar") &&
 		PERSONAL_NEWS.test(lastHuman.content) &&
 		!(await ctx.repo.isIgnored(lastHuman.authorId))
