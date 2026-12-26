@@ -49,7 +49,8 @@ export default createEvent({
 
 		// Pingou lee el post (título, mensaje, imágenes y archivos) y contesta abajo
 		const runtime = getRuntime();
-		if (starter && runtime.pingou.enabled) {
+		const author = { authorId: ownerId, isDM: false, mentionsBot: false, content: "" };
+		if (starter && runtime.pingou.enabled && (await runtime.pingou.mayRead(author))) {
 			void buildIncoming(starter, client, {
 				fetcher: fetch,
 				transcribe: (name, data) => transcribe(runtime.pingouContext, name, data),

@@ -352,6 +352,26 @@ describe("pingou events and commands", () => {
 		);
 	});
 
+	test("does not even download attachments of someone who asked to be ignored", async () => {
+		await runtime.pingou.ignoreUser("user-ig", true);
+		const client = new FakeClient({ thread: false });
+		let listed = 0;
+		(client.messages as { list: unknown }).list = async () => {
+			listed++;
+			return [];
+		};
+		const ignored = message({
+			id: "ig-1",
+			channelId: "ig-chan",
+			content: "charla",
+			author: { id: "user-ig", username: "ig" },
+		});
+		expect(await handlePingou(ignored as never, client.asClient())).toBe(false);
+		await Bun.sleep(50);
+		expect(listed).toBe(0);
+		expect(await runtime.repos.pingou.getMessage("ig-1")).toBeNull();
+	});
+
 	test("a new forum post gets the welcome and an answer from Pingou", async () => {
 		replies.push(callTool("enviar_mensaje", { texto: "Revisa que el puerto no esté en uso." }));
 		const client = new FakeClient();
@@ -389,6 +409,38 @@ describe("pingou events and commands", () => {
 		expect(JSON.stringify(client.calls.messages)).toContain("Alguien ya te atenderá");
 		await waitFor(() => port.sent.length > sentBefore);
 		expect(port.sent.at(-1)?.text).toBe("Revisa que el puerto no esté en uso.");
+	});
+
+	test("a forum post from someone who asked to be ignored only gets the welcome", async () => {
+		await runtime.pingou.ignoreUser("user-ig", true);
+		const client = new FakeClient();
+		const forum = {
+			id: "parent",
+			name: "ayuda",
+			parentId: CONFIG.CATEGORIES.FORUMS,
+			isThread: () => false,
+			isForum: () => true,
+		};
+		client.channels.fetch = (async () => forum) as never;
+		(client.messages as { fetch: unknown }).fetch = async () =>
+			message({ id: "post-ig", channelId: "post-ig", author: { id: "user-ig", username: "ig" } });
+		const sentBefore = port.sent.length;
+		await (threadCreate.run as (...args: unknown[]) => Promise<void>)(
+			{
+				id: "post-ig",
+				parentId: "parent",
+				name: "ayuda con git",
+				ownerId: "user-ig",
+				guildId: "guild",
+				newlyCreated: true,
+			},
+			client.asClient(),
+			"",
+		);
+		await Bun.sleep(50);
+		expect(JSON.stringify(client.calls.messages)).toContain("Alguien ya te atenderá");
+		expect(port.sent).toHaveLength(sentBefore);
+		expect(await runtime.repos.pingou.getMessage("post-ig")).toBeNull();
 	});
 
 	test("reactions are recorded and deleted messages forgotten", async () => {
@@ -473,7 +525,7 @@ describe("pingou events and commands", () => {
 		expect(text(run.calls)).toContain("este canal");
 		run = member({ que: "yo" });
 		await new ForgetCommand().run(run.ctx as never);
-		expect(text(run.calls)).toContain("No tenía nada");
+		expect(text(run.calls)).toContain("mensaje(s) tuyos");
 		run = member({ activo: true });
 		await new IgnoreCommand().run(run.ctx as never);
 		expect(text(run.calls)).toContain("no me meto");

@@ -107,7 +107,10 @@ async function doReflect(ctx: PingouContext): Promise<string> {
 
 	const lessons = [];
 	for (const lesson of result.lecciones.filter((l) => l.texto?.trim()).slice(0, MAX_LESSONS)) {
-		lessons.push(await resolveScope(ctx, lesson));
+		const resolved = await resolveScope(ctx, lesson);
+		// De quien pidió que no lo lea tampoco se aprende nada
+		if (resolved.scope === "user" && (await ctx.repo.isIgnored(resolved.targetId ?? ""))) continue;
+		lessons.push(resolved);
 	}
 	const now = nowMs(ctx);
 	await ctx.repo.replaceLessons(lessons, now);

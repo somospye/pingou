@@ -13,6 +13,14 @@ export async function handlePingou(message: Message, client: UsingClient): Promi
 	const mentioned = message.mentions.users.some((user) => user.id === client.me.id);
 	if (!runtime.pingou.enabled) return false;
 	const work = async () => {
+		const readable = await runtime.pingou.mayRead({
+			authorId: message.author.id,
+			isDM: !message.guildId,
+			mentionsBot: mentioned,
+			replyToId: message.messageReference?.messageId,
+			content: message.content ?? "",
+		});
+		if (!readable) return runtime.pingou.passBy(message.channelId, message.author.id);
 		await runtime.pingou.loadHistory(message.channelId, () => previousMessages(message, client));
 		const incoming = await buildIncoming(message, client, {
 			fetcher: fetch,

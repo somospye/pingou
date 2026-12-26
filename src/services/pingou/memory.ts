@@ -54,16 +54,6 @@ export async function addNote(
 	return id;
 }
 
-/** Que no se meta en sus charlas ni guarde nada sobre esa persona. */
-export async function setIgnored(
-	ctx: PingouContext,
-	userId: string,
-	ignored: boolean,
-): Promise<void> {
-	await ctx.repo.setIgnored(userId, ignored, nowMs(ctx));
-	if (ignored) await ctx.repo.deleteUserNotes(userId);
-}
-
 const summarizing = new Set<string>();
 
 /**

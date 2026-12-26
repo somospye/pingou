@@ -8,7 +8,7 @@ import { runAgent } from "./agent";
 import { getChannel, levelOf, logEvent } from "./channels";
 import { blockedBy, LAUGH, onlyReactions, scoreChannel, signals } from "./funnel";
 import { chooseStyle, measureDue, recordIntervention, snippetOf, styleStats } from "./learning";
-import { addNote, maybeSummarize, setIgnored } from "./memory";
+import { addNote, maybeSummarize } from "./memory";
 import { describeBreaks, isAway } from "./presence";
 import { maybeReflect, reflect } from "./reflection";
 import { type Level, nowMs, type PingouContext } from "./settings";
@@ -32,6 +32,8 @@ const MAX_DIRECT_PER_MINUTE = 5;
 /** Como mucho una pregunta al modelo cada tanto por canal sobre si meterse. */
 const SCORE_GAP_MS = 10 * 60_000;
 const RECENT_MEDIA = 30;
+/** Tras un mensaje de alguien que usó /pingou ignorarme, no se mete en ese canal. */
+const IGNORED_TALK_MS = 10 * 60_000;
 
 /**
  * La IA de Pingou: lee los canales, decide si le hablan a él, contesta con el
@@ -51,6 +53,8 @@ export class PingouService {
 	// Cuándo se preguntó por última vez si meterse en cada canal
 	private readonly lastScored = new Map<string, number>();
 	private readonly loadedChannels = new Set<string>();
+	// Cuándo escribió en cada canal alguien que pidió que no lo lean (solo la hora)
+	private readonly ignoredTalk = new Map<string, number>();
 
 	constructor(private readonly ctx: PingouContext) {}
 
@@ -84,9 +88,40 @@ export class PingouService {
 
 	// --- Mensajes ---
 
+	/**
+	 * Quien usó /pingou ignorarme solo existe para el bot cuando le habla a él.
+	 * Se pregunta antes de bajar adjuntos o transcribir audios.
+	 */
+	async mayRead(
+		m: Pick<Incoming, "authorId" | "isDM" | "mentionsBot" | "replyToId" | "content">,
+	): Promise<boolean> {
+		if (m.isDM || m.mentionsBot || calledByName(m.content, this.ctx.settings.aliases)) return true;
+		if (!(await this.ctx.repo.isIgnored(m.authorId))) return true;
+		return !!m.replyToId && (await this.ctx.repo.getMessage(m.replyToId))?.isBot === true;
+	}
+
+	/** Pasa de largo un mensaje que no debe leer: no guarda ni quién ni qué dijo. */
+	async passBy(channelId: string, authorId: string): Promise<void> {
+		this.clearSilence(channelId);
+		this.ignoredTalk.set(channelId, nowMs(this.ctx));
+		const channel = await this.ctx.repo.findChannel(channelId);
+		if (channel) await this.markAnswered(channel, authorId);
+	}
+
+	/** Si alguien más contestó el post, ya no hace falta la primera respuesta. */
+	private async markAnswered(channel: ChannelRow, authorId: string): Promise<void> {
+		if (channel.kind !== "forum" || channel.forumChecked) return;
+		if (!channel.ownerId || authorId === channel.ownerId) return;
+		await this.ctx.repo.updateChannel(channel.channelId, { forumChecked: true });
+	}
+
 	async handleMessage(incoming: Incoming): Promise<void> {
 		const port = this.port;
 		if (!port || !this.enabled) return;
+		if (!(await this.mayRead(incoming))) {
+			await this.passBy(incoming.channelId, incoming.authorId);
+			return;
+		}
 		// Nada con claves llega al modelo ni a la base
 		const m: Incoming = {
 			...incoming,
@@ -126,7 +161,6 @@ export class PingouService {
 			isDm: m.isDM,
 			createdAt: m.createdAt,
 		});
-		void maybeSummarize(ctx, m.channelId).catch(() => {});
 
 		// ¿Le hablan a él? Privado y respuestas a sus mensajes, siempre. Si lo
 		// nombran, se mira si le hablan o solo hablan de él. En un hilo donde ya
@@ -163,16 +197,15 @@ export class PingouService {
 		} else if (!direct && !aimedElsewhere && channel.kind === "text") {
 			direct = await this.isFollowUp(m);
 		}
-		if (direct) await ctx.repo.markMentionsBot(m.id);
-		// Si alguien más contestó el post, ya no hace falta la primera respuesta
-		if (
-			channel.kind === "forum" &&
-			!channel.forumChecked &&
-			channel.ownerId &&
-			m.authorId !== channel.ownerId
-		) {
-			await ctx.repo.updateChannel(m.channelId, { forumChecked: true });
+		// Lo nombró pero no le hablaba a él: si pidió que no lo lea, no se queda nada
+		if (!direct && (await ctx.repo.isIgnored(m.authorId))) {
+			await this.forgetMessage(m.id);
+			await this.passBy(m.channelId, m.authorId);
+			return;
 		}
+		void maybeSummarize(ctx, m.channelId).catch(() => {});
+		if (direct) await ctx.repo.markMentionsBot(m.id);
+		await this.markAnswered(channel, m.authorId);
 
 		if (direct && this.tooManyDirect(m.authorId)) {
 			ctx.logger.info({ channelId: m.channelId }, "pingou ignoring mention flood");
@@ -198,6 +231,7 @@ export class PingouService {
 		for (const m of await load().catch(() => [] as Incoming[])) {
 			if (await this.ctx.repo.getMessage(m.id)) continue;
 			const own = m.authorId === "bot";
+			if (!own && !m.isDM && (await this.ctx.repo.isIgnored(m.authorId))) continue;
 			await this.ctx.repo.saveMessage({
 				id: m.id,
 				channelId: m.channelId,
@@ -217,6 +251,7 @@ export class PingouService {
 	}
 
 	async handleReaction(reaction: IncomingReaction): Promise<void> {
+		if (await this.ctx.repo.isIgnored(reaction.userId)) return;
 		await this.ctx.repo.addReaction({ ...reaction, createdAt: nowMs(this.ctx) });
 	}
 
@@ -226,6 +261,8 @@ export class PingouService {
 
 	/** Borraron el mensaje en Discord: también se borra lo que guardó. */
 	async forgetMessage(messageId: string): Promise<void> {
+		this.images.delete(messageId);
+		this.files.delete(messageId);
 		await this.ctx.repo.deleteMessage(messageId);
 	}
 
@@ -439,6 +476,8 @@ export class PingouService {
 			return;
 		}
 		// Si alguien de la charla reciente pidió que no se meta, no se mete
+		const ignoredAt = this.ignoredTalk.get(channelId);
+		if (ignoredAt !== undefined && nowMs(ctx) - ignoredAt < IGNORED_TALK_MS) return;
 		for (const m of rows.filter((r) => !r.isBot).slice(-3)) {
 			if (await ctx.repo.isIgnored(m.authorId)) return;
 		}
@@ -583,6 +622,7 @@ export class PingouService {
 		const port = this.port;
 		if (!port || !this.enabled) return;
 		const ctx = this.ctx;
+		if (await ctx.repo.isIgnored(post.authorId)) return;
 		const m: Incoming = {
 			...post,
 			content: redactSecrets(post.content).text,
@@ -758,9 +798,9 @@ export class PingouService {
 	async forget(scope: "canal" | "todo" | "yo", channelId: string, userId: string): Promise<string> {
 		const ctx = this.ctx;
 		if (scope === "yo") {
-			const n = await ctx.repo.deleteUserNotes(userId);
-			return n
-				? `Listo, borré ${n} cosa(s) que recordaba de ti.`
+			const { notes, messages } = await this.forgetUser(userId);
+			return notes || messages
+				? `Listo, borré ${notes} nota(s) sobre ti y ${messages} mensaje(s) tuyos que tenía guardados.`
 				: "No tenía nada guardado sobre ti.";
 		}
 		const level = CONFIG.AI.LEVELS[CONFIG.AI.DEFAULT_LEVEL];
@@ -817,10 +857,22 @@ export class PingouService {
 			: "Vuelvo a meterme en este canal cuando valga la pena.";
 	}
 
+	/** Borra sus notas y sus mensajes, también las imágenes y archivos en memoria. */
+	private async forgetUser(userId: string): Promise<{ notes: number; messages: number }> {
+		const notes = await this.ctx.repo.deleteUserNotes(userId);
+		const deleted = await this.ctx.repo.deleteUserMessages(userId);
+		for (const id of deleted) {
+			this.images.delete(id);
+			this.files.delete(id);
+		}
+		return { notes, messages: deleted.length };
+	}
+
 	async ignoreUser(userId: string, ignored: boolean): Promise<string> {
-		await setIgnored(this.ctx, userId, ignored);
+		await this.ctx.repo.setIgnored(userId, ignored, nowMs(this.ctx));
+		if (ignored) await this.forgetUser(userId);
 		return ignored
-			? "Listo: no me meto en tus charlas y borré lo que recordaba de ti. Si me hablas, te respondo igual."
+			? "Listo: no me meto en tus charlas, borré lo que tenía guardado de ti y ya no guardo lo que escribas. Si me hablas, te respondo igual y solo guardo eso."
 			: "Ok, vuelvo a participar en tus charlas como con los demás.";
 	}
 

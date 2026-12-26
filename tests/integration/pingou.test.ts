@@ -936,6 +936,14 @@ describe("pingou background tasks and commands", () => {
 
 	test("deletes what is older than the retention", async () => {
 		await seed(h, { channelId: "ret", content: "viejo", createdAt: 0 });
+		await h.repo.createChannel("ret", "ret", {
+			level: "medio",
+			threshold: 8,
+			cooldownMin: 20,
+			maxPerHour: 2,
+			excluded: false,
+		});
+		await h.repo.updateChannel("ret", { summary: "hablaron de algo viejo" });
 		await h.repo.addReminder({
 			channelId: "ret",
 			channelName: "ret",
@@ -952,6 +960,9 @@ describe("pingou background tasks and commands", () => {
 		);
 		expect(left[0]?.n).toBe(0);
 		expect(await h.repo.recentMessages("ret", 5)).toHaveLength(0);
+		expect((await h.repo.findChannel("ret"))?.summary).toBe("");
+		// Un canal con mensajes recientes conserva su resumen
+		expect((await h.repo.findChannel("sum"))?.summary).toBe("hablaron de cosas");
 	});
 
 	test("commands change the channel settings", async () => {
@@ -979,11 +990,130 @@ describe("pingou background tasks and commands", () => {
 			private: false,
 			createdAt: 0,
 		});
-		expect(await h.service.forget("yo", "cmd", "user-zoe")).toContain("borré 1");
+		await seed(h, { channelId: "zoe", authorId: "user-zoe", authorName: "zoe", content: "hola" });
+		expect(await h.service.forget("yo", "cmd", "user-zoe")).toContain("borré 1 nota(s)");
+		expect(await h.repo.recentMessages("zoe", 5)).toEqual([]);
 		expect(await h.service.forget("yo", "cmd", "user-zoe")).toContain("No tenía nada");
 		expect(await h.service.forget("canal", "cmd", "x")).toContain("este canal");
 		expect((await h.repo.findChannel("cmd"))?.threshold).toBe(8);
 		expect(await h.service.forget("todo", "cmd", "x")).toContain("Olvidé todo");
 		expect(await h.repo.activeLessons()).toHaveLength(0);
+	});
+});
+
+describe("people who used /pingou ignorarme", () => {
+	let h: PingouHarness;
+	const leo = { authorId: "user-leo", authorName: "leo" };
+	beforeAll(async () => {
+		h = await createPingouHarness();
+		h.service.start(h.port);
+	});
+	afterAll(async () => h.close());
+
+	const everythingFrom = (userId: string) =>
+		h.database.query(
+			"select id from pingou_messages where author_id = $1 union all select message_id from pingou_reactions where user_id = $1",
+			[userId],
+		);
+
+	test("deletes what was stored, also summaries that may quote them", async () => {
+		await h.service.handleMessage(incoming(h, { ...leo, channelId: "ig", content: "uso arch" }));
+		await h.service.handleMessage(incoming(h, { channelId: "ig", content: "yo debian" }));
+		await h.repo.updateChannel("ig", { summary: "leo usa arch" });
+		await h.repo.recordIntervention({
+			channelId: "ig",
+			createdAt: 0,
+			trigger: "mencion",
+			action: "message",
+			snippet: "leo: uso arch",
+		});
+		await h.service.handleReaction({
+			messageId: "x",
+			channelId: "ig",
+			userId: "user-leo",
+			emoji: "🔥",
+		});
+		const about = { scope: "user", targetName: "leo", text: "le gusta linux" };
+		await h.repo.replaceLessons([{ ...about, targetId: "user-leo" }], 0);
+		expect(await everythingFrom("user-leo")).toHaveLength(2);
+
+		await h.service.ignoreUser("user-leo", true);
+		expect(await everythingFrom("user-leo")).toEqual([]);
+		expect((await h.repo.recentMessages("ig", 5)).map((m) => m.content)).toEqual(["yo debian"]);
+		expect((await h.repo.findChannel("ig"))?.summary).toBe("");
+		const [intervention] = await h.database.query<{ snippet: string | null }>(
+			"select snippet from pingou_interventions where channel_id = 'ig'",
+		);
+		expect(intervention?.snippet).toBeNull();
+		expect(await h.repo.activeLessons()).toEqual([]);
+	});
+
+	test("stores nothing they write to others, from any entry point", async () => {
+		const calls = h.model.bodies.length;
+		const chat = incoming(h, { ...leo, channelId: "ig", content: "alguien juega hoy?" });
+		await h.service.handleMessage(chat);
+		await h.service.handleReaction({
+			messageId: "y",
+			channelId: "ig",
+			userId: "user-leo",
+			emoji: "👍",
+		});
+		await h.service.loadHistory("ig-old", async () => [
+			incoming(h, { ...leo, channelId: "ig-old", content: "mensaje viejo" }),
+			incoming(h, { channelId: "ig-old", content: "de ana" }),
+		]);
+		await h.service.answerNewPost(incoming(h, { ...leo, channelId: "ig-post" }), "ayuda");
+		expect(await everythingFrom("user-leo")).toEqual([]);
+		expect(await h.repo.recentMessages("ig-old", 5)).toHaveLength(1);
+		expect(h.model.bodies.length).toBe(calls);
+	});
+
+	test("does not join a chat where they just wrote", async () => {
+		await seed(h, { channelId: "ig", content: "¿alguien sabe por qué falla docker compose?" });
+		const calls = h.model.bodies.length;
+		await h.service.evaluate(h.port, "ig", "ig");
+		expect(h.model.bodies.length).toBe(calls);
+	});
+
+	test("their answer in a forum post still counts as an answer", async () => {
+		await h.repo.createChannel("ig-forum", "post", {
+			level: "medio",
+			threshold: 8,
+			cooldownMin: 20,
+			maxPerHour: 2,
+			excluded: false,
+		});
+		await h.repo.updateChannel("ig-forum", { kind: "forum", ownerId: "user-ana" });
+		await h.service.handleMessage(
+			incoming(h, { ...leo, channelId: "ig-forum", content: "prueba esto" }),
+		);
+		expect((await h.repo.findChannel("ig-forum"))?.forumChecked).toBe(true);
+		expect(await everythingFrom("user-leo")).toEqual([]);
+	});
+
+	test("naming the bot without talking to it leaves nothing behind", async () => {
+		h.model.json.push({ para: "habla_de_el" });
+		await h.service.handleMessage(
+			incoming(h, { ...leo, channelId: "ig", content: "ayer pingou dijo algo raro" }),
+		);
+		expect(await everythingFrom("user-leo")).toEqual([]);
+	});
+
+	test("still answers when they talk to it and keeps only that", async () => {
+		h.model.agent.push(callTool("enviar_mensaje", { texto: "todo bien" }));
+		const m = incoming(h, {
+			...leo,
+			channelId: "ig",
+			mentionsBot: true,
+			content: "@Pingou qué tal",
+		});
+		await h.service.handleMessage(m);
+		expect(h.port.sent.at(-1)?.text).toBe("todo bien");
+		expect(await everythingFrom("user-leo")).toEqual([{ id: m.id }]);
+		const botId = h.port.sent.at(-1)?.id ?? "";
+		expect(
+			await h.service.mayRead({ ...m, mentionsBot: false, content: "gracias", replyToId: botId }),
+		).toBe(true);
+		expect(await h.service.mayRead({ ...m, mentionsBot: false, content: "gracias" })).toBe(false);
 	});
 });
