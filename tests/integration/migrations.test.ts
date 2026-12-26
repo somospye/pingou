@@ -78,8 +78,10 @@ describe("migrations", () => {
 				"SELECT column_name FROM information_schema.columns WHERE table_name = 'ai_history'",
 			);
 			expect(columns.map((row) => row.column_name)).toContain("channel_id");
-			const rows = await legacy.query<{ content: string }>("SELECT content FROM ai_history");
-			expect(rows[0]?.content).toBe("hola");
+			const rows = await legacy.query<{ user_id: string }>("SELECT user_id FROM schedules");
+			expect(rows[0]?.user_id).toBe("1");
+			// Las charlas de la IA anterior sí se borran: nada las usa
+			expect(await legacy.query("SELECT * FROM ai_history")).toEqual([]);
 			const enumValues = await legacy.query<{ enumlabel: string }>(
 				"SELECT enumlabel FROM pg_enum JOIN pg_type ON pg_enum.enumtypid = pg_type.oid WHERE pg_type.typname = 'job_type'",
 			);

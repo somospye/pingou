@@ -26,11 +26,12 @@ services:
       - NODE_ENV=production
       - RUN_MIGRATIONS=true
       - POSTGRES_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-password}@db:5432/${DB_NAME:-pingou}
+      - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:?falta la clave de cifrado, ver README}
       - BOT_TOKEN=${BOT_TOKEN}
       - PUBLIC_KEY=${PUBLIC_KEY}
       - PORT=${PORT:-4444}
       - AI_API_KEY=${AI_API_KEY}
-      - AI_BASE_URL=${AI_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      - AI_BASE_URL=${AI_BASE_URL:-https://openrouter.ai/api/v1}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - FEATURE_RESEARCH=${FEATURE_RESEARCH:-true}
       - ENABLE_GUILD_MEMBERS=${ENABLE_GUILD_MEMBERS:-false}

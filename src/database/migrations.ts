@@ -344,4 +344,18 @@ export const MIGRATIONS: readonly Migration[] = [
 			)`,
 		],
 	},
+	{
+		id: "0006_encrypted_text",
+		statements: [
+			// El texto cifrado ocupa más que el original: los límites de largo no sirven
+			`ALTER TABLE pending_jobs ALTER COLUMN title TYPE text`,
+			`ALTER TABLE pending_jobs ALTER COLUMN salary TYPE text`,
+			`ALTER TABLE pending_jobs ALTER COLUMN contact TYPE text`,
+			`ALTER TABLE pending_post_moves ALTER COLUMN reason TYPE text`,
+			`ALTER TABLE deleted_forum_posts ALTER COLUMN title TYPE text`,
+			// Conversaciones de la IA anterior: nada las usa y no tenían retención
+			`DELETE FROM ai_history`,
+			`DELETE FROM ai_recent_sources`,
+		],
+	},
 ];

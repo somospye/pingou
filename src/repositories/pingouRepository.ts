@@ -13,6 +13,7 @@ import {
 	lte,
 	max,
 	ne,
+	notExists,
 	notInArray,
 	or,
 	type SQL,
@@ -54,11 +55,8 @@ export interface ChannelDefaults {
 	excluded: boolean;
 }
 
-const MESSAGE_LIKE_ESCAPE = /[\\%_]/g;
-
-function likePattern(word: string): string {
-	return `%${word.replace(MESSAGE_LIKE_ESCAPE, (c) => `\\${c}`)}%`;
-}
+/** Mensajes que se descifran por vuelta al buscar en el historial. */
+const SEARCH_BATCH = 1000;
 
 /**
  * Todo lo que la IA de Pingou guarda: mensajes que lee, ajustes por canal,
@@ -175,7 +173,8 @@ export class PingouRepository {
 
 	/**
 	 * Busca mensajes con esas palabras en el texto o en el nombre de quien lo
-	 * dijo. Desde un canal público nunca se ven DMs.
+	 * dijo. Desde un canal público nunca se ven DMs. El texto está cifrado, así
+	 * que se descifra por tandas, del más nuevo al más viejo, hasta juntar `limit`.
 	 */
 	async searchMessages(options: {
 		words: string[];
@@ -184,25 +183,37 @@ export class PingouRepository {
 		beforeN: number;
 		limit: number;
 	}): Promise<MessageRow[]> {
-		const matches = options.words.map((word) => {
-			const pattern = likePattern(word.toLowerCase());
-			return (
-				or(
-					like(sql`lower(${pingouMessages.content})`, pattern),
-					like(sql`lower(${pingouMessages.authorName})`, pattern),
-				) ?? sql`false`
-			);
-		});
-		const words = (options.every ? and(...matches) : or(...matches)) ?? sql`false`;
-		const visible =
-			or(eq(pingouMessages.isDm, false), eq(pingouMessages.channelId, options.channelId)) ??
-			sql`false`;
+		const words = options.words.map((word) => word.toLowerCase());
+		const visible = or(
+			eq(pingouMessages.isDm, false),
+			eq(pingouMessages.channelId, options.channelId),
+		);
+		const found: number[] = [];
+		let beforeN: number | undefined = options.beforeN;
+		while (beforeN !== undefined && found.length < options.limit) {
+			const rows: Array<Pick<MessageRow, "n" | "content" | "authorName">> = await this.db
+				.select({
+					n: pingouMessages.n,
+					content: pingouMessages.content,
+					authorName: pingouMessages.authorName,
+				})
+				.from(pingouMessages)
+				.where(and(visible, lt(pingouMessages.n, beforeN)))
+				.orderBy(desc(pingouMessages.n))
+				.limit(SEARCH_BATCH);
+			for (const row of rows) {
+				const text = `${row.content}\n${row.authorName}`.toLowerCase();
+				const has = (word: string) => text.includes(word);
+				if (options.every ? words.every(has) : words.some(has)) found.push(row.n);
+			}
+			beforeN = rows.length === SEARCH_BATCH ? rows.at(-1)?.n : undefined;
+		}
+		if (!found.length) return [];
 		return this.db
 			.select()
 			.from(pingouMessages)
-			.where(and(words, visible, lt(pingouMessages.n, options.beforeN)))
-			.orderBy(desc(pingouMessages.n))
-			.limit(options.limit);
+			.where(inArray(pingouMessages.n, found.slice(0, options.limit)))
+			.orderBy(desc(pingouMessages.n));
 	}
 
 	/** Lo último que dijo alguien en otros canales públicos. */
@@ -224,15 +235,15 @@ export class PingouRepository {
 	/** Gente conocida: con notas o que escribió en canales públicos. */
 	async knownPeople(limit = 2000): Promise<Array<{ id: string; name: string }>> {
 		const fromNotes = await this.db
-			.selectDistinct({ id: pingouNotes.ownerId, name: pingouNotes.ownerName })
+			.selectDistinctOn([pingouNotes.ownerId], {
+				id: pingouNotes.ownerId,
+				name: pingouNotes.ownerName,
+			})
 			.from(pingouNotes)
 			.where(and(eq(pingouNotes.kind, "user"), isNotNull(pingouNotes.ownerName)))
+			.orderBy(pingouNotes.ownerId, desc(pingouNotes.id))
 			.limit(limit);
-		const fromMessages = await this.db
-			.selectDistinct({ id: pingouMessages.authorId, name: pingouMessages.authorName })
-			.from(pingouMessages)
-			.where(and(eq(pingouMessages.isBot, false), eq(pingouMessages.isDm, false)))
-			.limit(limit);
+		const fromMessages = await this.latestNames(eq(pingouMessages.isDm, false)).limit(limit);
 		const people = new Map<string, string>();
 		for (const row of [...fromNotes, ...fromMessages]) {
 			if (row.id && row.name) people.set(row.id, row.name);
@@ -240,24 +251,29 @@ export class PingouRepository {
 		return [...people].map(([id, name]) => ({ id, name }));
 	}
 
+	/** El último nombre con el que escribió cada persona. */
+	private latestNames(where?: SQL) {
+		return this.db
+			.selectDistinctOn([pingouMessages.authorId], {
+				id: pingouMessages.authorId,
+				name: pingouMessages.authorName,
+				n: pingouMessages.n,
+			})
+			.from(pingouMessages)
+			.where(and(eq(pingouMessages.isBot, false), where))
+			.orderBy(pingouMessages.authorId, desc(pingouMessages.n));
+	}
+
 	/** Alguien por id o nombre, entre la gente que escribió. */
 	async findPerson(nameOrId: string): Promise<{ id: string; name: string } | null> {
 		const clean = nameOrId.replace(/^@/, "").trim();
-		const [row] = await this.db
-			.select({ id: pingouMessages.authorId, name: pingouMessages.authorName })
-			.from(pingouMessages)
-			.where(
-				and(
-					eq(pingouMessages.isBot, false),
-					or(
-						eq(pingouMessages.authorId, clean),
-						eq(sql`lower(${pingouMessages.authorName})`, clean.toLowerCase()),
-					),
-				),
-			)
-			.orderBy(desc(pingouMessages.n))
-			.limit(1);
-		return row ?? null;
+		const [byId] = await this.latestNames(eq(pingouMessages.authorId, clean));
+		if (byId) return { id: byId.id, name: byId.name };
+		// Si dos personas se llaman igual, la que escribió más recientemente
+		const [match] = (await this.latestNames())
+			.filter((person) => person.name.toLowerCase() === clean.toLowerCase())
+			.sort((a, b) => b.n - a.n);
+		return match ? { id: match.id, name: match.name } : null;
 	}
 
 	async latestAuthorName(authorId: string): Promise<string | null> {
@@ -347,7 +363,57 @@ export class PingouRepository {
 			.delete(pingouMessages)
 			.where(lt(pingouMessages.createdAt, before))
 			.returning({ n: pingouMessages.n });
+		// Sin mensajes guardados, el resumen del canal tampoco se queda
+		await this.db
+			.update(pingouChannels)
+			.set({ summary: "" })
+			.where(
+				and(
+					ne(pingouChannels.summary, ""),
+					notExists(
+						this.db
+							.select({ n: pingouMessages.n })
+							.from(pingouMessages)
+							.where(eq(pingouMessages.channelId, pingouChannels.channelId)),
+					),
+				),
+			);
 		return deleted.length;
+	}
+
+	/**
+	 * Borra todo lo que esa persona escribió: sus mensajes, sus reacciones, y los
+	 * resúmenes y trozos de charla de los canales donde habló, que pueden citarla.
+	 * Devuelve los ids de los mensajes borrados.
+	 */
+	async deleteUserMessages(userId: string): Promise<string[]> {
+		return this.db.transaction(async (tx) => {
+			const own = eq(pingouMessages.authorId, userId);
+			const rows = await tx
+				.selectDistinct({ id: pingouMessages.channelId })
+				.from(pingouMessages)
+				.where(own);
+			const channels = rows.map((row) => row.id);
+			if (channels.length) {
+				await tx
+					.update(pingouChannels)
+					.set({ summary: "" })
+					.where(inArray(pingouChannels.channelId, channels));
+				await tx
+					.update(pingouInterventions)
+					.set({ snippet: null })
+					.where(inArray(pingouInterventions.channelId, channels));
+			}
+			const ids = tx.select({ id: pingouMessages.id }).from(pingouMessages).where(own);
+			await tx
+				.delete(pingouReactions)
+				.where(or(eq(pingouReactions.userId, userId), inArray(pingouReactions.messageId, ids)));
+			const deleted = await tx
+				.delete(pingouMessages)
+				.where(own)
+				.returning({ id: pingouMessages.id });
+			return deleted.map((row) => row.id);
+		});
 	}
 
 	// --- Reacciones ---
@@ -431,12 +497,11 @@ export class PingouRepository {
 	}
 
 	async channelByName(name: string): Promise<ChannelRow | null> {
-		const [row] = await this.db
-			.select()
-			.from(pingouChannels)
-			.where(eq(sql`lower(${pingouChannels.name})`, name.toLowerCase()))
-			.limit(1);
-		return row ?? null;
+		const rows = await this.db
+			.select({ id: pingouChannels.channelId, name: pingouChannels.name })
+			.from(pingouChannels);
+		const match = rows.find((row) => row.name?.toLowerCase() === name.toLowerCase());
+		return match ? this.findChannel(match.id) : null;
 	}
 
 	async channelNames(ids: string[]): Promise<Map<string, string>> {
@@ -531,7 +596,11 @@ export class PingouRepository {
 			.where(and(eq(pingouNotes.kind, kind), owner, lt(pingouNotes.id, oldestKept.id)));
 	}
 
+	/** Borra lo que recuerda de alguien: sus notas y lo que aprendió sobre esa persona. */
 	async deleteUserNotes(userId: string): Promise<number> {
+		await this.db
+			.delete(pingouLessons)
+			.where(and(eq(pingouLessons.scope, "user"), eq(pingouLessons.targetId, userId)));
 		const deleted = await this.db
 			.delete(pingouNotes)
 			.where(and(eq(pingouNotes.kind, "user"), eq(pingouNotes.ownerId, userId)))

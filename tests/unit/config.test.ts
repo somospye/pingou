@@ -34,6 +34,21 @@ describe("config", () => {
 		expect(env.AI_AWAY_BREAKS).toBe(false);
 	});
 
+	test("requires a valid encryption key in production", () => {
+		const base = { BOT_TOKEN: "token", POSTGRES_URL: "postgres://db" };
+		const key = Buffer.alloc(32, 1).toString("base64");
+		const old = Buffer.alloc(32, 2).toString("base64");
+		expect(parseEnv(base).DATA_ENCRYPTION_KEY).toEqual([]);
+		expect(() => parseEnv({ ...base, NODE_ENV: "production" })).toThrow("DATA_ENCRYPTION_KEY");
+		expect(() => parseEnv({ ...base, DATA_ENCRYPTION_KEY: "corta" })).toThrow("32 bytes");
+		const env = parseEnv({
+			...base,
+			NODE_ENV: "production",
+			DATA_ENCRYPTION_KEY: `${key}, ${old}`,
+		});
+		expect(env.DATA_ENCRYPTION_KEY).toEqual([Buffer.alloc(32, 1), Buffer.alloc(32, 2)]);
+	});
+
 	test("rejects missing secrets", () => {
 		expect(() => parseEnv({})).toThrow();
 	});

@@ -1,5 +1,6 @@
-import { integer, pgEnum, pgTable, serial, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { integer, pgEnum, pgTable, serial, timestamp, varchar } from "drizzle-orm/pg-core";
 import type { ModActionType } from "@/core/types";
+import { encryptedText } from "./encrypted";
 
 export const modActionTypeEnum = pgEnum("mod_action_type", [
 	"ban",
@@ -15,9 +16,9 @@ export const modActions = pgTable("mod_actions", {
 	targetUserId: varchar("target_user_id", { length: 64 }).notNull(),
 	moderatorId: varchar("moderator_id", { length: 64 }).notNull(),
 	guildId: varchar("guild_id", { length: 64 }).notNull(),
-	reason: text("reason").notNull(),
+	reason: encryptedText("reason").notNull(),
 	duration: integer("duration"),
-	extra: text("extra"),
+	extra: encryptedText("extra"),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

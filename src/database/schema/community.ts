@@ -1,4 +1,5 @@
 import { index, integer, pgTable, serial, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { encryptedText } from "./encrypted";
 
 export const adPosts = pgTable(
 	"ad_posts",
@@ -26,18 +27,18 @@ export const bumps = pgTable("bumps", {
 export const pendingJobs = pgTable("pending_jobs", {
 	id: varchar("id", { length: 255 }).primaryKey(),
 	userId: varchar("user_id", { length: 64 }).notNull(),
-	title: varchar("title", { length: 255 }).notNull(),
-	description: text("description").notNull(),
-	requirements: text("requirements").notNull(),
-	salary: varchar("salary", { length: 255 }),
-	contact: varchar("contact", { length: 255 }).notNull(),
+	title: encryptedText("title").notNull(),
+	description: encryptedText("description").notNull(),
+	requirements: encryptedText("requirements").notNull(),
+	salary: encryptedText("salary"),
+	contact: encryptedText("contact").notNull(),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const pendingPostMoves = pgTable("pending_post_moves", {
 	threadId: varchar("thread_id", { length: 64 }).primaryKey().notNull(),
 	targetForumId: varchar("target_forum_id", { length: 64 }).notNull(),
-	reason: varchar("reason", { length: 512 }).notNull(),
+	reason: encryptedText("reason").notNull(),
 	initiatorId: varchar("initiator_id", { length: 64 }).notNull(),
 	voterIds: text("voter_ids").array().notNull(),
 	createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -48,7 +49,7 @@ export const deletedForumPosts = pgTable("deleted_forum_posts", {
 	threadId: varchar("thread_id", { length: 64 }).notNull(),
 	forumId: varchar("forum_id", { length: 64 }).notNull(),
 	authorId: varchar("author_id", { length: 64 }),
-	title: varchar("title", { length: 128 }).notNull(),
+	title: encryptedText("title").notNull(),
 	deletedAt: timestamp("deleted_at").defaultNow().notNull(),
 });
 
@@ -69,7 +70,7 @@ export const suggestions = pgTable(
 		messageId: varchar("message_id", { length: 64 }).primaryKey(),
 		channelId: varchar("channel_id", { length: 64 }).notNull(),
 		userId: varchar("user_id", { length: 64 }).notNull(),
-		content: text("content").notNull(),
+		content: encryptedText("content").notNull(),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 	},
 	(table) => [index("suggestions_user_idx").on(table.userId, table.createdAt)],

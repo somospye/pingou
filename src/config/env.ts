@@ -19,10 +19,19 @@ const csv = z
 			.filter(Boolean),
 	);
 
-export const envSchema = z.object({
+const envFields = z.object({
 	NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 	BOT_TOKEN: z.string().min(1, "BOT_TOKEN is required"),
 	POSTGRES_URL: z.string().min(1, "POSTGRES_URL is required"),
+	/**
+	 * Cifra en la base el texto que escribe la gente (`openssl rand -base64 32`).
+	 * Para cambiarla: "nueva,vieja". Obligatoria en producción.
+	 */
+	DATA_ENCRYPTION_KEY: csv
+		.transform((value) => (value ?? []).map((key) => Buffer.from(key, "base64")))
+		.refine((keys) => keys.every((key) => key.length === 32), {
+			message: "must be 32 bytes in base64 (openssl rand -base64 32)",
+		}),
 	PUBLIC_KEY: z.string().optional(),
 	PORT: z.coerce.number().int().positive().default(4444),
 	// IA de Pingou: GLM por OpenRouter, solo con proveedores sin retención (ZDR)
@@ -53,6 +62,15 @@ export const envSchema = z.object({
 	ENABLE_GUILD_MEMBERS: boolFromEnv(false),
 	ENABLE_MESSAGE_CONTENT: boolFromEnv(false),
 });
+
+// Discord exige cifrar lo que se guarda: en producción no arranca sin la clave
+export const envSchema = envFields.refine(
+	(env) => env.NODE_ENV !== "production" || env.DATA_ENCRYPTION_KEY.length > 0,
+	{
+		path: ["DATA_ENCRYPTION_KEY"],
+		message: "is required in production (openssl rand -base64 32)",
+	},
+);
 
 export type Env = z.infer<typeof envSchema>;
 

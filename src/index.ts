@@ -4,7 +4,8 @@ import { botConfig } from "@/config/bot";
 import { createRuntime, setRuntime } from "@/core/container";
 import { createLogger } from "@/core/logger";
 import { createDatabase } from "@/database/client";
-import { runMigrations } from "@/database/migrate";
+import { enableEncryption } from "@/database/encryptExisting";
+import { type QueryFn, runMigrations } from "@/database/migrate";
 import { SeyfertDiscordApi } from "@/discord/api";
 import { syncAppEmojis } from "@/discord/emojis";
 import { SeyfertPingouPort } from "@/discord/pingouPort";
@@ -17,13 +18,14 @@ async function bootstrap(): Promise<void> {
 	const database = createDatabase(env.POSTGRES_URL);
 	await database.ping();
 
+	const query: QueryFn = async <T>(sql: string, params?: readonly unknown[]) => {
+		const response = await database.pool.query(sql, params ? [...params] : undefined);
+		return response.rows as T[];
+	};
 	if (env.RUN_MIGRATIONS) {
-		const result = await runMigrations(async <T>(sql: string, params?: readonly unknown[]) => {
-			const response = await database.pool.query(sql, params ? [...params] : undefined);
-			return response.rows as T[];
-		}, logger);
-		logger.info(result, "migrations applied");
+		logger.info(await runMigrations(query, logger), "migrations applied");
 	}
+	await enableEncryption(env.DATA_ENCRYPTION_KEY, query, logger);
 
 	const client = new Client({
 		allowedMentions: { parse: [], roles: [CONFIG.ROLES.BUMP] },

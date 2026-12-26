@@ -13,6 +13,7 @@ import {
 	uniqueIndex,
 	varchar,
 } from "drizzle-orm/pg-core";
+import { encryptedText } from "./encrypted";
 
 /**
  * Tablas de la IA de Pingou. Las fechas van en milisegundos (bigint) porque
@@ -26,11 +27,11 @@ export const pingouMessages = pgTable(
 		n: bigserial("n", { mode: "number" }).primaryKey(),
 		id: varchar("id", { length: 64 }).notNull(),
 		channelId: varchar("channel_id", { length: 64 }).notNull(),
-		channelName: text("channel_name"),
+		channelName: encryptedText("channel_name"),
 		authorId: varchar("author_id", { length: 64 }).notNull(),
-		authorName: text("author_name").notNull(),
+		authorName: encryptedText("author_name").notNull(),
 		isBot: boolean("is_bot").default(false).notNull(),
-		content: text("content").notNull(),
+		content: encryptedText("content").notNull(),
 		replyTo: varchar("reply_to", { length: 64 }),
 		mentionsBot: boolean("mentions_bot").default(false).notNull(),
 		isDm: boolean("is_dm").default(false).notNull(),
@@ -59,7 +60,7 @@ export const pingouReactions = pgTable(
 /** Ajustes y estado de cada canal (los ajusta el aprendizaje, dentro de límites). */
 export const pingouChannels = pgTable("pingou_channels", {
 	channelId: varchar("channel_id", { length: 64 }).primaryKey(),
-	name: text("name"),
+	name: encryptedText("name"),
 	description: text("description").default("").notNull(),
 	excluded: boolean("excluded").default(false).notNull(),
 	level: varchar("level", { length: 16 }).notNull(),
@@ -69,7 +70,7 @@ export const pingouChannels = pgTable("pingou_channels", {
 	mutedUntil: bigint("muted_until", { mode: "number" }).default(0).notNull(),
 	lastSpokeAt: bigint("last_spoke_at", { mode: "number" }).default(0).notNull(),
 	lastEvalN: bigint("last_eval_n", { mode: "number" }).default(0).notNull(),
-	summary: text("summary").default("").notNull(),
+	summary: encryptedText("summary").default("").notNull(),
 	summaryUpto: bigint("summary_upto", { mode: "number" }).default(0).notNull(),
 	/** text, thread (hilo de un canal) o forum (post de un foro). */
 	kind: varchar("kind", { length: 16 }).default("text").notNull(),
@@ -86,8 +87,8 @@ export const pingouNotes = pgTable(
 		id: serial("id").primaryKey(),
 		kind: varchar("kind", { length: 16 }).notNull(),
 		ownerId: varchar("owner_id", { length: 64 }),
-		ownerName: text("owner_name"),
-		text: text("text").notNull(),
+		ownerName: encryptedText("owner_name"),
+		text: encryptedText("text").notNull(),
 		private: boolean("private").default(false).notNull(),
 		createdAt: bigint("created_at", { mode: "number" }).notNull(),
 	},
@@ -110,10 +111,10 @@ export const pingouInterventions = pgTable(
 		model: text("model"),
 		botMessageIds: jsonb("bot_message_ids").$type<string[]>().default([]).notNull(),
 		targetMessageId: varchar("target_message_id", { length: 64 }),
-		snippet: text("snippet"),
+		snippet: encryptedText("snippet"),
 		muted: boolean("muted").default(false).notNull(),
 		outcome: doublePrecision("outcome"),
-		outcomeDetail: text("outcome_detail"),
+		outcomeDetail: encryptedText("outcome_detail"),
 		measuredAt: bigint("measured_at", { mode: "number" }),
 	},
 	(table) => [index("pingou_interventions_channel_idx").on(table.channelId, table.createdAt)],
@@ -123,8 +124,8 @@ export const pingouLessons = pgTable("pingou_lessons", {
 	id: serial("id").primaryKey(),
 	scope: varchar("scope", { length: 16 }).notNull(),
 	targetId: varchar("target_id", { length: 64 }),
-	targetName: text("target_name"),
-	text: text("text").notNull(),
+	targetName: encryptedText("target_name"),
+	text: encryptedText("text").notNull(),
 	createdAt: bigint("created_at", { mode: "number" }).notNull(),
 	active: boolean("active").default(true).notNull(),
 });
@@ -134,7 +135,7 @@ export const pingouEvents = pgTable("pingou_events", {
 	id: serial("id").primaryKey(),
 	createdAt: bigint("created_at", { mode: "number" }).notNull(),
 	channelId: varchar("channel_id", { length: 64 }),
-	text: text("text").notNull(),
+	text: encryptedText("text").notNull(),
 });
 
 export const pingouUsage = pgTable(
@@ -161,10 +162,10 @@ export const pingouReminders = pgTable(
 	{
 		id: serial("id").primaryKey(),
 		channelId: varchar("channel_id", { length: 64 }).notNull(),
-		channelName: text("channel_name"),
+		channelName: encryptedText("channel_name"),
 		userId: varchar("user_id", { length: 64 }).notNull(),
-		userName: text("user_name").notNull(),
-		text: text("text").notNull(),
+		userName: encryptedText("user_name").notNull(),
+		text: encryptedText("text").notNull(),
 		dueAt: bigint("due_at", { mode: "number" }).notNull(),
 		createdAt: bigint("created_at", { mode: "number" }).notNull(),
 		done: boolean("done").default(false).notNull(),
