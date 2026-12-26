@@ -82,7 +82,7 @@ bun run dev
 | `AI_API_KEY` | Clave de OpenRouter. Sin ella la IA queda apagada (el resto del bot funciona igual). |
 | `AI_BASE_URL` | Default `https://openrouter.ai/api/v1`. |
 | `AI_MODEL` | Default `z-ai/glm-5.3-flash`. |
-| `AI_TEXT_PROVIDERS` / `AI_VISION_PROVIDERS` | Proveedores de OpenRouter, en orden (default `relace` / `wafer`). Nunca usa otros. |
+| `AI_TEXT_PROVIDERS` / `AI_VISION_PROVIDERS` | Proveedores de OpenRouter, en orden (default `wafer,cohere,baseten,deepinfra`, todos con retención cero). Nunca usa otros. |
 | `AI_DAILY_CALL_LIMIT` / `AI_RPM` | Tope de llamadas al día (default 800; al 80% deja de meterse solo) y por minuto (30). |
 | `AI_FORUM_REPLY_MIN` | Minutos sin respuesta para contestar un post del foro (default 15, `0` lo apaga). |
 | `AI_AWAY_BREAKS` | Ratos de ausente durante el día (default `true`). |

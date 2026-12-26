@@ -180,7 +180,7 @@ export class LlmClient {
 			},
 		};
 		if (request.temperature !== undefined) body["temperature"] = request.temperature;
-		// Relace no acepta tool_choice "required": el agente ya trata el texto suelto como mensaje
+		// No todos los proveedores aceptan tool_choice "required": el agente ya trata el texto suelto como mensaje
 		if (request.tools?.length) {
 			body["tools"] = request.tools;
 			body["tool_choice"] = "auto";

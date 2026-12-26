@@ -32,6 +32,8 @@ services:
       - PORT=${PORT:-4444}
       - AI_API_KEY=${AI_API_KEY}
       - AI_BASE_URL=${AI_BASE_URL:-https://openrouter.ai/api/v1}
+      - AI_TEXT_PROVIDERS=${AI_TEXT_PROVIDERS:-}
+      - AI_VISION_PROVIDERS=${AI_VISION_PROVIDERS:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - FEATURE_RESEARCH=${FEATURE_RESEARCH:-true}
       - ENABLE_GUILD_MEMBERS=${ENABLE_GUILD_MEMBERS:-false}

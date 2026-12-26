@@ -19,6 +19,12 @@ const csv = z
 			.filter(Boolean),
 	);
 
+/**
+ * Proveedores con retención cero que sirven el modelo, en orden. Son varios
+ * porque a veces uno lo retira: con uno solo, la IA se queda sin responder.
+ */
+const AI_PROVIDERS = ["wafer", "cohere", "baseten", "deepinfra"];
+
 const envFields = z.object({
 	NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 	BOT_TOKEN: z.string().min(1, "BOT_TOKEN is required"),
@@ -39,9 +45,9 @@ const envFields = z.object({
 	AI_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
 	AI_MODEL: z.string().min(1).default("z-ai/glm-5.3-flash"),
 	/** Proveedores de OpenRouter para texto, en orden. Sin respaldo fuera de esta lista. */
-	AI_TEXT_PROVIDERS: csv.transform((value) => (value?.length ? value : ["relace"])),
+	AI_TEXT_PROVIDERS: csv.transform((value) => (value?.length ? value : AI_PROVIDERS)),
 	/** Proveedores para los turnos con imágenes. */
-	AI_VISION_PROVIDERS: csv.transform((value) => (value?.length ? value : ["wafer"])),
+	AI_VISION_PROVIDERS: csv.transform((value) => (value?.length ? value : AI_PROVIDERS)),
 	AI_DAILY_CALL_LIMIT: z.coerce.number().int().positive().default(800),
 	AI_RPM: z.coerce.number().int().positive().default(30),
 	/** Minutos sin respuesta para contestar un post del foro; 0 lo apaga. */

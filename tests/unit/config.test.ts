@@ -14,8 +14,9 @@ describe("config", () => {
 		expect(env.PORT).toBe(4444);
 		expect(env.AI_BASE_URL).toBe("https://openrouter.ai/api/v1");
 		expect(env.AI_MODEL).toBe("z-ai/glm-5.3-flash");
-		expect(env.AI_TEXT_PROVIDERS).toEqual(["relace"]);
-		expect(env.AI_VISION_PROVIDERS).toEqual(["wafer"]);
+		// Con un solo proveedor, si deja de servir el modelo la IA no responde
+		expect(env.AI_TEXT_PROVIDERS.length).toBeGreaterThan(1);
+		expect(env.AI_VISION_PROVIDERS.length).toBeGreaterThan(1);
 		expect(env.AI_FORUM_REPLY_MIN).toBe(15);
 		expect(env.AI_AWAY_BREAKS).toBe(true);
 		expect(env.RUN_MIGRATIONS).toBe(false);
