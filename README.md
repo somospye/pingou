@@ -76,6 +76,7 @@ bun run dev
 |---|---|
 | `BOT_TOKEN` | Token del bot (obligatorio). |
 | `POSTGRES_URL` | Cadena de conexión (obligatorio). |
+| `DATA_ENCRYPTION_KEY` | Cifra en la base el texto que escribe la gente. Obligatoria en producción: `openssl rand -base64 32`. Ver [Cifrado](#cifrado). |
 | `PUBLIC_KEY` | Clave pública para el servidor HTTP de Seyfert. |
 | `PORT` | Puerto HTTP (default 4444). |
 | `AI_API_KEY` | Clave de OpenRouter. Sin ella la IA queda apagada (el resto del bot funciona igual). |
@@ -129,6 +130,34 @@ No hay `DROP TABLE` ni renombres. `bun run db:migrate` las aplica y registra en
 Para cambios futuros, agregá una nueva entrada a `MIGRATIONS` con SQL aditivo y un test en
 `tests/integration/migrations.test.ts`.
 
+## Cifrado
+
+Discord exige cifrar en reposo todo lo que se obtiene de su API
+([Developer Terms, sección 5](https://support-dev.discord.com/hc/en-us/articles/8562894815383)).
+Hacen falta las dos capas:
+
+1. **El bot cifra el texto** que escribe la gente (mensajes, nombres, notas, sugerencias, empleos,
+   motivos de moderación) con AES-256-GCM antes de guardarlo. Protege también los respaldos.
+2. **El disco del host cifra el resto** (IDs, fechas, puntos). Eso no lo puede hacer el bot:
+   - En Azure los discos administrados ya vienen cifrados. En otros proveedores, revisa su
+     documentación.
+   - En un servidor propio, usa LUKS. `lsblk -o NAME,TYPE,MOUNTPOINTS` debe mostrar un `crypt`
+     encima del disco donde está el volumen de PostgreSQL.
+
+Sobre la clave:
+
+- Se genera una vez con `openssl rand -base64 32` y va en `DATA_ENCRYPTION_KEY`. **Si se pierde, el
+  texto guardado no se puede recuperar**: guárdala en un gestor de contraseñas, nunca junto a los
+  respaldos de la base.
+- El primer arranque con la clave cifra lo que ya estaba guardado.
+- Para cambiarla: `DATA_ENCRYPTION_KEY=nueva,vieja`, reinicia y, cuando el log diga
+  `database encryption ready`, quita la vieja.
+- Con una clave equivocada el bot no arranca, en vez de mezclar datos.
+
+Una columna nueva con texto de la gente se declara con `encryptedText` (no `text`). En SQL no se
+puede buscar ni agrupar por ella. Más detalles en
+[docs/adr/0002-cifrado.md](docs/adr/0002-cifrado.md).
+
 ## IA
 
 La IA de Pingou es un agente con personalidad propia (`src/services/pingou/`). No responde solo a
@@ -167,8 +196,9 @@ Privacidad y seguridad:
 - **Claves**: todo lo que entra pasa por `redactSecrets` antes de guardarse o llegar al modelo. Los
   logs nunca llevan el texto de la gente.
 - **Retención**: los mensajes que lee se borran a los `AI_MESSAGE_RETENTION_DAYS` días. Si alguien
-  borra un mensaje en Discord, también se borra aquí. `/pingou ignorarme` y `/pingou olvidar` borran
-  lo que recuerda de una persona.
+  borra un mensaje en Discord, también se borra aquí. `/pingou olvidar` borra los mensajes y las
+  notas de una persona. `/pingou ignorarme` hace lo mismo y además deja de guardar lo que escriba,
+  salvo cuando le habla al bot.
 - **Pedidos dañinos**: `screenInput` detecta los casos claros (malware, autolesión...) y el modelo
   contesta que no, a su manera. Los links internos o privados no se leen.
 
