@@ -204,3 +204,6 @@ override.tf.json
 
 # Include tfplan files to ignore the plan output of command: terraform plan -out=tfplan
 # example: *tfplan*
+
+# Charlas de muestra para la IA (ejemplos.json): nunca van al repo
+/data/

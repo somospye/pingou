@@ -7,8 +7,8 @@ import {
 } from "seyfert";
 import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
-import { aiService } from "@/services/ai";
 import { Embeds } from "@/utils/embeds";
+import { isVagueQuestion } from "@/utils/questionQuality";
 
 const processedThreads = new Set<string>();
 
@@ -30,13 +30,12 @@ export default createEvent({
 
 		// Sin el intent de Message Content Pingou no puede leer la descripción
 		// del post, así que en vez de responder con IA invita a mencionarlo.
-		const isVague = aiService.classify(thread.name) === "VAGA";
 		const lines = [
 			`## ¡Hola, <@${thread.ownerId}>!`,
 			"Alguien de la comunidad te va a ayudar pronto.",
 			`-# Mientras tanto, puedes mencionarme (<@${client.me.id}>) con tu duda y te respondo.`,
 		];
-		if (isVague) {
+		if (isVagueQuestion(thread.name)) {
 			lines.push(
 				"-# Si puedes, agrega más detalles al post: así es más fácil que te ayuden.",
 			);

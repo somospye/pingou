@@ -19,7 +19,8 @@ import {
  */
 @Declare({
 	name: "olvidar",
-	description: "Borra tu historial de conversación con la IA de Pingou",
+	description:
+		"Borra tus conversaciones con la IA de Pingou y lo que recuerda de ti",
 })
 export default class OlvidarCommand extends Command {
 	override async run(ctx: CommandContext) {
@@ -29,7 +30,7 @@ export default class OlvidarCommand extends Command {
 					.setColor(0x5865f2)
 					.addComponents(
 						new TextDisplay().setContent(
-							"**¿Borrar tu historial?**\n-# Pingou va a olvidar tus conversaciones anteriores. No se puede deshacer.",
+							"**¿Borrar tu historial?**\n-# Pingou va a olvidar tus conversaciones, lo que le contaste de ti y tus recordatorios. No se puede deshacer.",
 						),
 						new ActionRow<Button>().setComponents([
 							new Button()
