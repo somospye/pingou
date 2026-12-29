@@ -101,6 +101,7 @@ export default class RemoveRepCommand extends Command {
 				receiverId: user.id,
 				receiverName: user.name,
 				amount: -amount,
+				reason: "manual",
 			})
 			.catch(console.error);
 

@@ -1,7 +1,8 @@
 import type { GuildMemberStructure, UsingClient } from "seyfert";
 import { CONFIG } from "@/config";
 import {
-	type AddReputationOptions,
+	type BeforeInsert,
+	type RepReason,
 	reputationRepository,
 } from "@/repositories/reputationRepository";
 import { Embeds } from "@/utils/embeds";
@@ -13,38 +14,31 @@ export interface CreateRepLogI {
 	giverName: string;
 	points: number;
 	newRoles: string[];
-	/** Puntos dados (negativo si se quitaron). Por defecto 1 */
-	amount?: number;
-	reason?: string;
+	/** Puntos dados, o en negativo si se quitaron. */
+	amount: number;
+	reason: RepReason;
 }
 
-export interface AddRep extends AddReputationOptions {
+export interface AddRep {
 	guildId: string;
 	receiverId: string;
 	giverId: string;
 	amount?: number;
-	reason?: string;
+	reason: RepReason;
 }
 
 export class ReputationService {
 	async addRepAndCheckRoles(
 		client: UsingClient,
 		data: AddRep,
+		beforeInsert?: BeforeInsert,
 	): Promise<{
 		points: number;
 		prevPoints: number;
 		addedRoles: string[];
 		removedRoles: string[];
 	}> {
-		const {
-			guildId,
-			receiverId,
-			giverId,
-			amount = 1,
-			reason = "ayuda",
-			limits,
-			beforeInsert,
-		} = data;
+		const { guildId, receiverId, giverId, amount = 1, reason } = data;
 
 		const prevPoints = await reputationRepository.getReputation(receiverId);
 		const points = await reputationRepository.addReputation(
@@ -52,7 +46,7 @@ export class ReputationService {
 			giverId,
 			amount,
 			reason,
-			{ limits, beforeInsert },
+			beforeInsert,
 		);
 
 		let member: GuildMemberStructure;
@@ -86,13 +80,7 @@ export class ReputationService {
 		addedRoles: string[];
 		removedRoles: string[];
 	}> {
-		const {
-			guildId,
-			receiverId,
-			giverId,
-			amount = 1,
-			reason = "manual",
-		} = data;
+		const { guildId, receiverId, giverId, amount = 1, reason } = data;
 
 		const prevPoints = await reputationRepository.getReputation(receiverId);
 		const points = await reputationRepository.removeReputation(

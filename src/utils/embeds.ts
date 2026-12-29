@@ -752,27 +752,27 @@ export const Embeds = {
 	},
 
 	repLogEmbed(data: CreateRepLogI): Embed {
-		const amount = data.amount ?? 1;
-		const removed = amount < 0;
-		const count = Math.abs(amount);
-		const roleText =
-			data.newRoles.length > 0
-				? `\nNuevo rol: ${data.newRoles.map((r) => `<@&${r}>`).join(", ")}`
-				: "";
-		const reasonText = data.reason ? `\nMotivo: ${data.reason}` : "";
-		const description = `${roleText}${reasonText}`.trim();
+		const removed = data.amount < 0;
+		const isChallenge = data.reason === "reto";
+		const count = Math.abs(data.amount);
+		const plural = count === 1 ? "" : "s";
+
+		const details: string[] = [];
+		if (data.newRoles.length > 0) {
+			details.push(
+				`Nuevo rol: ${data.newRoles.map((r) => `<@&${r}>`).join(", ")}`,
+			);
+		}
+		if (isChallenge) details.push("Motivo: reto");
+
 		return new Embed()
 			.setTitle(
-				`${count} punto${count === 1 ? "" : "s"} de reputación ${removed ? "quitado" : "otorgado"}${count === 1 ? "" : "s"}`,
+				`${count} punto${plural} de reputación ${removed ? "quitado" : "otorgado"}${plural}`,
 			)
 			.setColor(removed ? "Red" : "Green")
 			.addFields([
 				{
-					name: removed
-						? "Usuario"
-						: data.reason === "reto"
-							? "Participante"
-							: "Ayudante",
+					name: removed ? "Usuario" : isChallenge ? "Participante" : "Ayudante",
 					value: `<@${data.receiverId}> (${data.receiverName})`,
 					inline: true,
 				},
@@ -783,7 +783,7 @@ export const Embeds = {
 					inline: false,
 				},
 			])
-			.setDescription(description || undefined)
+			.setDescription(details.join("\n") || undefined)
 			.setTimestamp();
 	},
 

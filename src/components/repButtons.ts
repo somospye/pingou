@@ -11,8 +11,7 @@ import { RepDeniedError } from "@/repositories/reputationRepository";
 import { reputationService } from "@/services/reputationService";
 import { Embeds, hasEmbed } from "@/utils/embeds";
 
-/** Otro clic tomó el pendiente antes que este. */
-class PendingTakenError extends Error {}
+const ALREADY_PROCESSED = "Este punto de rep ya fue procesado.";
 
 type RawEmbed = {
 	fields?: Array<{ name: string; value: string; inline?: boolean }>;
@@ -69,51 +68,36 @@ export default class RepButtons extends ComponentCommand {
 
 		await ctx.deferUpdate();
 
-		const alreadyProcessed = async () => {
-			await this.refreshNotification(ctx);
-			return ctx.followup({
-				content: "Este punto de rep ya fue procesado.",
-				flags: MessageFlags.Ephemeral,
-			});
-		};
-
 		const pending = await pendingRepRepository.findById(pendingId);
-		if (!pending) return alreadyProcessed();
+		if (!pending) return this.deny(ctx, ALREADY_PROCESSED);
 
 		if (pending.receiverId === ctx.author.id) {
-			return ctx.followup({
-				content: "No puedes aprobar un punto de rep para ti.",
-				flags: MessageFlags.Ephemeral,
-			});
+			return this.deny(ctx, "No puedes aprobar un punto de rep para ti.");
 		}
 
-		const isAdmin = (ctx.member?.roles.keys ?? []).includes(CONFIG.ROLES.ADMIN);
+		const isAdmin = ctx.member?.roles.keys.includes(CONFIG.ROLES.ADMIN);
+		const reason = isAdmin ? "admin" : "ayuda";
 
-		let result: Awaited<
-			ReturnType<typeof reputationService.addRepAndCheckRoles>
-		>;
-		try {
-			result = await reputationService.addRepAndCheckRoles(ctx.client, {
-				guildId,
-				receiverId: pending.receiverId,
-				giverId: ctx.author.id,
-				limits: isAdmin ? undefined : "staff",
-				// Tomar el pendiente dentro de la transacción: si la rep no se da,
-				// el pendiente sigue ahí para aprobarlo después
-				beforeInsert: async (tx) => {
+		const result = await reputationService
+			.addRepAndCheckRoles(
+				ctx.client,
+				{
+					guildId,
+					receiverId: pending.receiverId,
+					giverId: ctx.author.id,
+					reason,
+				},
+				async (tx) => {
 					if (!(await pendingRepRepository.takeById(pendingId, tx))) {
-						throw new PendingTakenError();
+						throw new RepDeniedError("Ya procesado", ALREADY_PROCESSED);
 					}
 				},
+			)
+			.catch((err) => {
+				if (err instanceof RepDeniedError) return err;
+				throw err;
 			});
-		} catch (err) {
-			if (err instanceof PendingTakenError) return alreadyProcessed();
-			if (!(err instanceof RepDeniedError)) throw err;
-			return ctx.followup({
-				content: `**${err.title}**\n${err.detail}`,
-				flags: MessageFlags.Ephemeral,
-			});
-		}
+		if (result instanceof RepDeniedError) return this.deny(ctx, result.message);
 		const { points, addedRoles } = result;
 
 		let receiverName = pending.receiverId;
@@ -156,31 +140,18 @@ export default class RepButtons extends ComponentCommand {
 				points,
 				receiverId: pending.receiverId,
 				receiverName,
+				amount: 1,
+				reason,
 			})
 			.catch(console.error);
 
-		await this.refreshNotification(ctx, index);
-	}
-
-	/**
-	 * Rehace los botones del aviso con los pendientes que quedan. Si se pasa
-	 * `approvedIndex`, tacha esa línea y anota quién dio el rep.
-	 */
-	private async refreshNotification(
-		ctx: ComponentContext<typeof this.componentType>,
-		approvedIndex?: string,
-	) {
-		const notifMsgId = ctx.interaction.message.id;
-		const remaining = await pendingRepRepository.findByMessageId(notifMsgId);
 		const embeds = ctx.interaction.message.embeds;
 
 		const existingEmbed = (hasEmbed(embeds) ? embeds[0] : {}) as RawEmbed;
 		const fields = (existingEmbed.fields ?? []).map((f) => {
-			if (approvedIndex === undefined || f.name !== "POSIBLES AYUDANTES") {
-				return f;
-			}
+			if (f.name !== "POSIBLES AYUDANTES") return f;
 			const lines = f.value.split("\n");
-			const btnIdx = Number(approvedIndex);
+			const btnIdx = Number(index);
 			if (lines[btnIdx] !== undefined) {
 				lines[btnIdx] =
 					`~~${lines[btnIdx]}~~ ✅ Rep dado por <@${ctx.author.id}>`;
@@ -189,7 +160,30 @@ export default class RepButtons extends ComponentCommand {
 		});
 		const updatedEmbed = { ...existingEmbed, fields };
 
-		const remainingButtons = remaining
+		await ctx
+			.editResponse({
+				embeds: [updatedEmbed],
+				components: [await this.pendingButtons(notifMsgId)],
+			})
+			.catch(console.error);
+	}
+
+	/**
+	 * Avisa solo a quien pulsó y actualiza los botones. No toca el embed: el que
+	 * trae la interacción puede ser anterior a la aprobación de otra persona.
+	 */
+	private async deny(
+		ctx: ComponentContext<typeof this.componentType>,
+		content: string,
+	) {
+		const buttons = await this.pendingButtons(ctx.interaction.message.id);
+		await ctx.editResponse({ components: [buttons] }).catch(console.error);
+		return ctx.followup({ content, flags: MessageFlags.Ephemeral });
+	}
+
+	private async pendingButtons(notifMsgId: string) {
+		const remaining = await pendingRepRepository.findByMessageId(notifMsgId);
+		const approveButtons = remaining
 			.sort((a, b) => a.id.localeCompare(b.id))
 			.map((r) => {
 				const idx = r.id.replace(`${notifMsgId}-`, "");
@@ -199,20 +193,13 @@ export default class RepButtons extends ComponentCommand {
 					.setStyle(ButtonStyle.Primary);
 			});
 
-		const row = new ActionRow<Button>().setComponents([
-			...remainingButtons,
+		return new ActionRow<Button>().setComponents([
+			...approveButtons,
 			new Button()
 				.setCustomId("rep-reject-all")
 				.setLabel("Eliminar")
 				.setStyle(ButtonStyle.Secondary),
 		]);
-
-		await ctx
-			.editResponse({
-				embeds: [updatedEmbed],
-				components: [row],
-			})
-			.catch(console.error);
 	}
 
 	private async handleReject(ctx: ComponentContext<typeof this.componentType>) {

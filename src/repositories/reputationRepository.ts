@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { CONFIG } from "@/config";
-import { type DbExecutor, db } from "@/database";
+import { db, lock, type Transaction } from "@/database";
 import { repHistory } from "@/database/schemas/repHistory";
 import { users } from "@/database/schemas/users";
 import { getPeriodStart, type Period } from "@/utils/date";
@@ -8,30 +8,31 @@ import { usersRepository } from "./usersRepository";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Motivos que cuentan para los topes de un moderador o helper. */
-const STAFF_REASONS = ["manual", "ayuda"];
+/**
+ * De dónde viene la rep. También decide qué topes de CONFIG.REP_LIMITS aplican:
+ * "admin" ninguno, "reto" el de quien recibe, y "manual" y "ayuda" además los
+ * del moderador o helper que la da.
+ */
+export type RepReason = "admin" | "reto" | "manual" | "ayuda";
+
+const STAFF_REASONS: RepReason[] = ["manual", "ayuda"];
 
 /** La rep no se dio por una regla: tope diario, publicación sin usos, etc. */
 export class RepDeniedError extends Error {
 	constructor(
 		readonly title: string,
-		readonly detail: string,
+		detail: string,
 	) {
 		super(detail);
 		this.name = "RepDeniedError";
 	}
 }
 
-export interface AddReputationOptions {
-	/**
-	 * Revisa los topes de las últimas 24 horas (CONFIG.REP_LIMITS). Con
-	 * "receiver" solo el de quien recibe; con "staff" también los del
-	 * moderador o helper que la da.
-	 */
-	limits?: "receiver" | "staff";
-	/** Corre dentro de la misma transacción antes de dar la rep. Si lanza, no se guarda nada. */
-	beforeInsert?: (tx: DbExecutor) => Promise<void>;
-}
+/**
+ * Corre en la misma transacción que da la rep, justo antes. Si lanza, no se
+ * guarda nada.
+ */
+export type BeforeInsert = (tx: Transaction) => Promise<void>;
 
 type WindowRow = { points: number; createdAt: Date };
 
@@ -39,9 +40,8 @@ const sumPoints = (rows: WindowRow[]) =>
 	rows.reduce((total, row) => total + row.points, 0);
 
 /**
- * Si sumar `points` a las filas de la ventana pasa de `max`, devuelve cuándo
- * habrá lugar (al vencer las más viejas). Si cabe, devuelve null.
- * Las filas tienen que venir ordenadas de la más vieja a la más nueva.
+ * Devuelve null si `points` cabe en el tope, o la fecha en que cabrá cuando
+ * venzan las filas más viejas. `rows` va de la más vieja a la más nueva.
  */
 function whenFits(rows: WindowRow[], points: number, max: number) {
 	let total = sumPoints(rows);
@@ -62,19 +62,17 @@ export class ReputationRepository {
 	async addReputation(
 		userId: string,
 		issuedBy: string,
-		points = 1,
-		reason = "ayuda",
-		options: AddReputationOptions = {},
+		points: number,
+		reason: RepReason,
+		beforeInsert?: BeforeInsert,
 	) {
 		return await db.transaction(async (tx) => {
-			await options.beforeInsert?.(tx);
-			if (options.limits) {
-				await this.assertWithinLimits(tx, {
-					receiverId: userId,
-					giverId: issuedBy,
-					points,
-					staff: options.limits === "staff",
-				});
+			await beforeInsert?.(tx);
+			if (reason !== "admin") {
+				await this.assertReceiverLimit(tx, userId, points);
+			}
+			if (STAFF_REASONS.includes(reason)) {
+				await this.assertStaffLimits(tx, userId, issuedBy, points);
 			}
 			await tx.insert(repHistory).values({ issuedBy, userId, reason, points });
 			return await usersRepository.incrementRep(userId, points, tx);
@@ -84,8 +82,8 @@ export class ReputationRepository {
 	async removeReputation(
 		userId: string,
 		issuedBy: string,
-		points = 1,
-		reason = "manual",
+		points: number,
+		reason: RepReason,
 	) {
 		return await db.transaction(async (tx) => {
 			await tx
@@ -95,27 +93,12 @@ export class ReputationRepository {
 		});
 	}
 
-	/**
-	 * Lanza RepDeniedError si la rep pasa algún tope de las últimas 24 horas.
-	 * La rep de admins (motivo "admin") no cuenta. Los locks por usuario evitan
-	 * que dos comandos a la vez se salten el tope.
-	 */
-	private async assertWithinLimits(
-		tx: DbExecutor,
-		data: {
-			receiverId: string;
-			giverId: string;
-			points: number;
-			staff: boolean;
-		},
+	private async assertReceiverLimit(
+		tx: Transaction,
+		receiverId: string,
+		points: number,
 	) {
-		const { receiverId, giverId, points, staff } = data;
-		const limits = CONFIG.REP_LIMITS;
-		const since = new Date(Date.now() - DAY_MS);
-
-		await tx.execute(
-			sql`SELECT pg_advisory_xact_lock(hashtext(${`rep-receiver:${receiverId}`}))`,
-		);
+		await lock(tx, `rep-receiver:${receiverId}`);
 
 		const received = await tx
 			.select({ points: repHistory.points, createdAt: repHistory.createdAt })
@@ -124,25 +107,29 @@ export class ReputationRepository {
 				and(
 					eq(repHistory.userId, receiverId),
 					gt(repHistory.points, 0),
-					gte(repHistory.createdAt, since),
+					gte(repHistory.createdAt, new Date(Date.now() - DAY_MS)),
 					ne(repHistory.reason, "admin"),
 				),
 			)
 			.orderBy(asc(repHistory.createdAt));
 
-		const receiverFits = whenFits(received, points, limits.RECEIVER_PER_DAY);
-		if (receiverFits) {
+		const max = CONFIG.REP_LIMITS.RECEIVER_PER_DAY;
+		const fitsAt = whenFits(received, points, max);
+		if (fitsAt) {
 			throw new RepDeniedError(
 				"Llegó al tope diario",
-				`<@${receiverId}> ya recibió ${sumPoints(received)} de rep en las últimas 24 horas y el máximo es ${limits.RECEIVER_PER_DAY}. Podrá recibir más ${relativeTime(receiverFits)}. Si hace falta, pídeselo a un admin.`,
+				`<@${receiverId}> ya recibió ${sumPoints(received)} de rep en las últimas 24 horas y el máximo es ${max}. Podrá recibir ${points} más ${relativeTime(fitsAt)}. Si hace falta, pídeselo a un admin.`,
 			);
 		}
+	}
 
-		if (!staff) return;
-
-		await tx.execute(
-			sql`SELECT pg_advisory_xact_lock(hashtext(${`rep-giver:${giverId}`}))`,
-		);
+	private async assertStaffLimits(
+		tx: Transaction,
+		receiverId: string,
+		giverId: string,
+		points: number,
+	) {
+		await lock(tx, `rep-giver:${giverId}`);
 
 		const given = await tx
 			.select({
@@ -155,30 +142,32 @@ export class ReputationRepository {
 				and(
 					eq(repHistory.issuedBy, giverId),
 					gt(repHistory.points, 0),
-					gte(repHistory.createdAt, since),
+					gte(repHistory.createdAt, new Date(Date.now() - DAY_MS)),
 					inArray(repHistory.reason, STAFF_REASONS),
 				),
 			)
 			.orderBy(asc(repHistory.createdAt));
 
+		const { STAFF_PER_DAY, STAFF_PER_RECEIVER_PER_DAY } = CONFIG.REP_LIMITS;
+
 		const toReceiver = given.filter((row) => row.userId === receiverId);
-		const sameFits = whenFits(
+		const receiverFitsAt = whenFits(
 			toReceiver,
 			points,
-			limits.STAFF_PER_RECEIVER_PER_DAY,
+			STAFF_PER_RECEIVER_PER_DAY,
 		);
-		if (sameFits) {
+		if (receiverFitsAt) {
 			throw new RepDeniedError(
 				"Ya le diste mucha rep",
-				`Le diste ${sumPoints(toReceiver)} de rep a <@${receiverId}> en las últimas 24 horas y el máximo es ${limits.STAFF_PER_RECEIVER_PER_DAY}. Podrás darle más ${relativeTime(sameFits)}.`,
+				`Le diste ${sumPoints(toReceiver)} de rep a <@${receiverId}> en las últimas 24 horas y el máximo es ${STAFF_PER_RECEIVER_PER_DAY}. Podrás darle más ${relativeTime(receiverFitsAt)}.`,
 			);
 		}
 
-		const totalFits = whenFits(given, points, limits.STAFF_PER_DAY);
-		if (totalFits) {
+		const totalFitsAt = whenFits(given, points, STAFF_PER_DAY);
+		if (totalFitsAt) {
 			throw new RepDeniedError(
 				"Llegaste a tu tope diario",
-				`Diste ${sumPoints(given)} de rep en las últimas 24 horas y el máximo es ${limits.STAFF_PER_DAY}. Podrás dar más ${relativeTime(totalFits)}.`,
+				`Diste ${sumPoints(given)} de rep en las últimas 24 horas y el máximo es ${STAFF_PER_DAY}. Podrás dar más ${relativeTime(totalFitsAt)}.`,
 			);
 		}
 	}

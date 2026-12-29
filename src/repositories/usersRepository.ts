@@ -1,5 +1,5 @@
 import { eq, gt, sql } from "drizzle-orm";
-import { type DbExecutor, db } from "@/database";
+import { db, type Transaction } from "@/database";
 import { users } from "@/database/schemas/users";
 
 export class UsersRepository {
@@ -19,12 +19,8 @@ export class UsersRepository {
 	}
 
 	/** Suma rep y crea al usuario si no existe. */
-	async incrementRep(
-		userId: string,
-		points: number,
-		executor: DbExecutor = db,
-	) {
-		const result = await executor
+	async incrementRep(userId: string, points: number, tx: Transaction) {
+		const result = await tx
 			.insert(users)
 			.values({ userId, rep: points })
 			.onConflictDoUpdate({
@@ -36,12 +32,8 @@ export class UsersRepository {
 	}
 
 	/** Resta rep sin bajar de 0 y crea al usuario si no existe. */
-	async decrementRep(
-		userId: string,
-		points: number,
-		executor: DbExecutor = db,
-	) {
-		const result = await executor
+	async decrementRep(userId: string, points: number, tx: Transaction) {
+		const result = await tx
 			.insert(users)
 			.values({ userId, rep: 0 })
 			.onConflictDoUpdate({

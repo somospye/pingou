@@ -1,25 +1,21 @@
-import { count, eq, sql } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { CONFIG } from "@/config";
-import type { DbExecutor } from "@/database";
+import { lock, type Transaction } from "@/database";
 import { challengeReps } from "@/database/schemas/challenges";
 import { RepDeniedError } from "./reputationRepository";
 
 export class ChallengeRepository {
 	/**
-	 * Registra un uso de /add-rep en la publicación, dentro de la transacción
-	 * que da la rep: si la rep no se da, el uso tampoco cuenta. Devuelve
-	 * cuántos usos lleva, o lanza RepDeniedError si ya no quedan.
-	 * El lock por publicación evita que dos usos a la vez pasen el límite.
+	 * Registra un uso de /add-rep en la publicación y devuelve cuántos lleva.
+	 * Lanza RepDeniedError si ya no quedan.
 	 */
 	async reserveUse(
 		data: { threadId: string; userId: string; points: number; givenBy: string },
-		tx: DbExecutor,
+		tx: Transaction,
 	): Promise<number> {
 		const max = CONFIG.CHALLENGES.MAX_USES_PER_POST;
 
-		await tx.execute(
-			sql`SELECT pg_advisory_xact_lock(hashtext(${`challenge:${data.threadId}`}))`,
-		);
+		await lock(tx, `challenge:${data.threadId}`);
 
 		const [total] = await tx
 			.select({ value: count() })
