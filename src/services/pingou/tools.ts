@@ -6,6 +6,7 @@ import {
 import { wrapLinks } from "@/utils/aiReply";
 import type { Refs } from "./context";
 import { dueFromDayHour, whenFromText } from "./dates";
+import { pollLimit } from "./limits";
 import type { ToolDef } from "./llm";
 import { addNote, TRIVIAL_NOTE } from "./memory";
 import { BOT_NAME } from "./prompts";
@@ -175,20 +176,6 @@ const TOOLS: ToolDef[] = [
 		["url"],
 	),
 	tool(
-		"crear_hilo",
-		"Abre un hilo a partir de un mensaje y escribe ahí. Para ayudas largas que llenarían el canal.",
-		{
-			titulo: { type: "string", description: "Título corto del hilo" },
-			texto: { type: "string", description: "Primer mensaje dentro del hilo" },
-			mensaje: {
-				type: "integer",
-				description:
-					"Número (#) del mensaje desde el que se abre. Por defecto el último.",
-			},
-		},
-		["titulo", "texto"],
-	),
-	tool(
 		"crear_encuesta",
 		"Crea una encuesta de Discord. Para debates donde cada uno tiene su opinión (tabs o espacios, qué lenguaje aprender). Usa exactamente las opciones que pidieron, sin agregar otras.",
 		{
@@ -243,7 +230,6 @@ const TOOLS: ToolDef[] = [
 export const FINAL_TOOLS = new Set([
 	"reaccionar",
 	"enviar_archivo",
-	"crear_hilo",
 	"crear_encuesta",
 ]);
 
@@ -275,15 +261,15 @@ async function saveOwn(
 	s: TurnState,
 	id: string,
 	content: string,
-	options: { replyTo?: string; thread?: { id: string; name: string } } = {},
+	options: { replyTo?: string } = {},
 ) {
 	const m = s.message;
 	s.sentIds.push(id);
 	await pingouRepository
 		.saveMessage({
 			id,
-			channelId: options.thread?.id ?? m.channelId,
-			channelName: options.thread?.name ?? m.channelName,
+			channelId: m.channelId,
+			channelName: m.channelName,
 			userId: m.authorId,
 			authorName: BOT_NAME,
 			isBot: true,
@@ -384,13 +370,6 @@ export async function runTool(
 				return await runCode(str("lenguaje"), raw("codigo"));
 			case "leer_github":
 				return await readGithub(str("url"));
-			case "crear_hilo":
-				return await createThread(
-					s,
-					str("titulo"),
-					str("texto"),
-					int("mensaje"),
-				);
 			case "crear_encuesta": {
 				const options = Array.isArray(args.opciones)
 					? args.opciones.map(String)
@@ -567,7 +546,7 @@ async function remember(
 	return `guardado [${id}]`;
 }
 
-// --- Archivos, hilos y encuestas ---
+// --- Archivos y encuestas ---
 
 async function sendFile(
 	s: TurnState,
@@ -585,34 +564,6 @@ async function sendFile(
 	return "enviado";
 }
 
-async function createThread(
-	s: TurnState,
-	title: string,
-	text: string,
-	ref?: number,
-): Promise<string> {
-	const m = s.message;
-	if (m.isDm || m.thread) return "Error: aquí no se pueden crear hilos";
-	const from = ref ? s.refs.get(ref)?.id : m.id;
-	if (!from || !title || !text) {
-		return "Error: falta el título, el texto o el mensaje";
-	}
-	const prepared = await prepareText(s, text);
-	if ("issue" in prepared) return prepared.issue;
-	const name = title.slice(0, 90);
-	const { threadId, messageId } = await s.port.createThread(
-		m.channelId,
-		from,
-		name,
-		prepared.text,
-	);
-	await saveOwn(s, messageId, prepared.text, {
-		thread: { id: threadId, name },
-	});
-	s.sentTexts.push(prepared.text);
-	return "hilo creado";
-}
-
 async function createPoll(
 	s: TurnState,
 	question: string,
@@ -626,12 +577,17 @@ async function createPoll(
 	if (!question || answers.length < 2) {
 		return "Error: hacen falta una pregunta y al menos 2 opciones";
 	}
+	const wait = pollLimit.freeAt(s.message.authorId) - Date.now();
+	if (wait > 0) {
+		return `Error: esta persona ya pidió una encuesta hace poco y no se creó otra. Dile que puede pedir la siguiente en ${Math.ceil(wait / 60_000)} minutos`;
+	}
 	const id = await s.port.createPoll(
 		s.message.channelId,
 		question.slice(0, 300),
 		answers,
 		Math.min(168, Math.max(1, hours)),
 	);
+	pollLimit.add(s.message.authorId, Date.now());
 	await saveOwn(
 		s,
 		id,

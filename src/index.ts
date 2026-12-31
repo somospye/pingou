@@ -4,6 +4,7 @@ import { middlewares } from "./middlewares";
 import { adGuardService } from "./services/adGuardService";
 import { bumpService } from "./services/bumpService";
 import { cooldownService } from "./services/cooldown";
+import { miniChallengeService } from "./services/miniChallenges";
 import { moderationService } from "./services/moderationService";
 import { movePostService } from "./services/movePostService";
 import { pingouService } from "./services/pingou";
@@ -41,6 +42,10 @@ async function boostrap() {
 	setInterval(() => {
 		pingouService.fireReminders(client).catch(console.error);
 	}, 1000 * 30);
+
+	setInterval(() => {
+		miniChallengeService.publishIfDue(client).catch(console.error);
+	}, 1000 * 60);
 
 	await cooldownService.cleanup().catch(console.error);
 	await adGuardService.cleanup().catch(console.error);

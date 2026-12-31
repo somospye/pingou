@@ -53,13 +53,6 @@ export interface ChatPort {
 	react(channelId: string, messageId: string, emoji: string): Promise<void>;
 	/** Muestra "está escribiendo...". */
 	typing(channelId: string): Promise<void>;
-	/** Crea un hilo desde un mensaje y escribe ahí. Devuelve los dos ids. */
-	createThread(
-		channelId: string,
-		fromMessageId: string,
-		name: string,
-		text: string,
-	): Promise<{ threadId: string; messageId: string }>;
 	createPoll(
 		channelId: string,
 		question: string,

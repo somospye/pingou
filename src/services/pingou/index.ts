@@ -3,8 +3,10 @@ import { CONFIG } from "@/config";
 import { aiHistoryRepository } from "@/repositories/aiHistoryRepository";
 import { pingouRepository } from "@/repositories/pingouRepository";
 import { runAgent } from "./agent";
+import { mainChannelId } from "./channels";
 import { buildIncoming, describeChannel } from "./incoming";
-import { DailyLimitError, llm } from "./llm";
+import { chatLimits, pollLimit } from "./limits";
+import { DailyLimitError, llm, utcDay } from "./llm";
 import { addNote } from "./memory";
 import { screenInput } from "./policy";
 import { DiscordPort } from "./port";
@@ -12,7 +14,6 @@ import { BOT_NAME } from "./prompts";
 import { redactSecrets } from "./redact";
 import type { ChatPort, Incoming, IncomingFile } from "./types";
 
-const MAX_PER_MINUTE = 5;
 const RECENT_MEDIA = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -60,7 +61,6 @@ function describeSituation(m: Incoming): string {
 class PingouService {
 	/** Último turno de cada persona: los suyos van de a uno, en orden. */
 	private readonly queue = new Map<string, Promise<void>>();
-	private readonly recent = new Map<string, number[]>();
 	/** Adjuntos recientes, solo en memoria. */
 	private readonly media = new Map<
 		string,
@@ -70,10 +70,9 @@ class PingouService {
 	/** Contesta un mensaje que lo menciona o le responde. */
 	async handleMessage(message: Message, client: UsingClient) {
 		const port = new DiscordPort(client, message.guildId);
-		if (this.isFlooding(message.author.id)) {
-			await port.react(message.channelId, message.id, "🥀");
+		const { id, channelId, author } = message;
+		if (!(await this.admit(client, port, { id, channelId, userId: author.id })))
 			return;
-		}
 		await this.inTurn(message.author.id, async () =>
 			this.answer(port, await buildIncoming(message, client)),
 		);
@@ -89,6 +88,11 @@ class PingouService {
 		guildId: string,
 		author: { id: string; name: string; roles: readonly string[] },
 	) {
+		const port = new DiscordPort(client, guildId);
+		// El mensaje inicial de un post comparte id con el hilo
+		const post = { id: threadId, channelId: threadId };
+		if (!(await this.admit(client, port, { ...post, userId: author.id })))
+			return;
 		const where = await describeChannel(
 			client,
 			threadId,
@@ -96,11 +100,9 @@ class PingouService {
 			author.roles,
 		);
 		await this.inTurn(author.id, () =>
-			this.answer(new DiscordPort(client, guildId), {
+			this.answer(port, {
 				...where,
-				// El mensaje inicial de un post comparte id con el hilo
-				id: threadId,
-				channelId: threadId,
+				...post,
 				authorId: author.id,
 				authorName: author.name,
 				authorRoles: author.roles,
@@ -113,17 +115,32 @@ class PingouService {
 		);
 	}
 
-	private isFlooding(userId: string): boolean {
-		const now = Date.now();
-		for (const [id, times] of this.recent) {
-			if (now - (times.at(-1) ?? 0) >= 60_000) this.recent.delete(id);
+	/**
+	 * Si el mensaje cabe en los límites. Cuando no, dice cuándo volver a
+	 * hablarle; si ya lo dijo hace poco, solo reacciona.
+	 */
+	private async admit(
+		client: UsingClient,
+		port: ChatPort,
+		m: { id: string; channelId: string; userId: string },
+	): Promise<boolean> {
+		const channelId = await mainChannelId(client, m.channelId);
+		const blocked = chatLimits.take(m.userId, channelId);
+		if (!blocked) return true;
+		if (!blocked.warn) {
+			await port.react(m.channelId, m.id, "🥀");
+			return false;
 		}
-		const times = (this.recent.get(userId) ?? []).filter(
-			(at) => now - at < 60_000,
-		);
-		times.push(now);
-		this.recent.set(userId, times);
-		return times.length > MAX_PER_MINUTE;
+		const reason =
+			blocked.scope === "user"
+				? "ya me hablaste mucho por ahora"
+				: "me están hablando muchos a la vez";
+		const when = `<t:${Math.ceil(blocked.until / 1000)}:R>`;
+		await port.send(m.channelId, `${reason}, prueba otra vez ${when}`, {
+			replyTo: m.id,
+			pingReply: true,
+		});
+		return false;
 	}
 
 	private async inTurn(userId: string, turn: () => Promise<void>) {
@@ -235,13 +252,18 @@ class PingouService {
 		}
 	}
 
-	/** Borra las charlas que pasaron la retención. */
+	/** Borra lo que ya pasó su tiempo: charlas, gasto por persona y límites. */
 	async cleanup() {
+		chatLimits.prune();
+		pollLimit.prune(Date.now());
 		const before = new Date(
 			Date.now() - CONFIG.AI.HISTORY.MAX_AGE_DAYS * DAY_MS,
 		);
 		await pingouRepository.deleteMessagesOlderThan(before);
 		await aiHistoryRepository.deleteOlderThan(before);
+		await pingouRepository.deleteUserUsageBefore(
+			utcDay(Date.now() - CONFIG.AI.USER_USAGE_DAYS * DAY_MS),
+		);
 	}
 
 	// --- Lo que se puede borrar o cambiar a mano ---

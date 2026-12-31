@@ -48,7 +48,10 @@ export class DiscordPort implements ChatPort {
 		});
 	}
 
-	/** ":KEKW:" y "#ayuda" → el emoji y el enlace al canal, si existen. */
+	/**
+	 * ":KEKW:" y "#ayuda" → el emoji y el enlace al canal, si existen. Las
+	 * menciones quedan como texto normal, aunque alguien se las haga escribir.
+	 */
 	private async toDiscord(text: string): Promise<string> {
 		const emojis = await this.emojis();
 		const channels = await this.textChannels();
@@ -59,6 +62,9 @@ export class DiscordPort implements ChatPort {
 				if (i % 2 === 1) return part;
 				return (
 					part
+						.replace(/<@&\d+>/g, "ese rol")
+						.replace(/<@!?\d+>/g, "esa persona")
+						.replace(/@(?=everyone|here)/gi, "@\u200b")
 						.replace(
 							/(?<!<a?|\w):([a-z]\w{1,31}):(?!\w)/gi,
 							(match, name: string) => {
@@ -137,20 +143,6 @@ export class DiscordPort implements ChatPort {
 
 	async typing(channelId: string) {
 		await this.client.channels.typing(channelId).catch(() => {});
-	}
-
-	async createThread(
-		channelId: string,
-		fromMessageId: string,
-		name: string,
-		text: string,
-	) {
-		const thread = await this.client.messages.thread(channelId, fromMessageId, {
-			name,
-			auto_archive_duration: 1440,
-		});
-		const messageId = await this.send(thread.id, text);
-		return { threadId: thread.id, messageId };
 	}
 
 	async createPoll(

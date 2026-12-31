@@ -92,6 +92,13 @@ export const CONFIG = {
 		MAX_POINTS: 10,
 		MAX_USES_PER_POST: 5,
 	},
+	// Un código con botones cada día en CHANNELS.CHAT_PROGRAMADORES, sin IA. Las
+	// preguntas están en src/services/miniChallenges/questions.ts
+	MINI_CHALLENGES: {
+		// Hora a la que sale, de 0 a 23, en esta zona horaria
+		HOUR: 12,
+		TIME_ZONE: "America/Bogota",
+	},
 	// Topes de rep en las últimas 24 horas. Los admins no tienen topes y su rep
 	// no cuenta para el de nadie.
 	REP_LIMITS: {
@@ -146,6 +153,24 @@ export const CONFIG = {
 		MAX_STEPS: 6,
 		MAX_PARALLEL: 4,
 		MAX_PER_MINUTE: 30,
+		// Mensajes que contesta por persona, por canal y en total. Los hilos y los
+		// posts de un foro cuentan para el canal donde están.
+		RATE_LIMITS: {
+			USER: [
+				{ MAX: 5, MINUTES: 1 },
+				{ MAX: 30, MINUTES: 60 },
+				{ MAX: 100, MINUTES: 24 * 60 },
+			],
+			CHANNEL: [
+				{ MAX: 10, MINUTES: 1 },
+				{ MAX: 100, MINUTES: 60 },
+			],
+			TOTAL: [{ MAX: 20, MINUTES: 1 }],
+			// Encuestas que crea a pedido de cada persona
+			POLLS: { MAX: 1, MINUTES: 60 },
+		},
+		// Cuántos días se guarda lo que gastó cada persona (/ai-usage)
+		USER_USAGE_DAYS: 30,
 		// Zona horaria de los recordatorios y de la hora que ve en el chat
 		TIME_ZONE: "America/Bogota",
 		// Charlas con Pingou: cuántos mensajes del canal lee en cada turno, de

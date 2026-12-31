@@ -125,15 +125,6 @@ const GATES: Array<{
 		say: "No se envió: vas a recomendar cursos o recursos. Búscalos primero con buscar_web para dar nombres y links reales, y responde con lo que encuentres.",
 	},
 	{
-		// Le piden abrir un hilo
-		when: (t) =>
-			/\b(abre|abr[ií]|crea|cre[aá]|haz|hac[eé]|arma|arm[aá]|monta|inicia)(me|nos)? (un|el) hilo\b/i.test(
-				t,
-			),
-		tools: ["crear_hilo"],
-		say: "No se envió: te pidieron abrir un hilo. Créalo con crear_hilo y escribe ahí el primer mensaje, en vez de solo contestar en el canal.",
-	},
-	{
 		// Le piden una encuesta
 		when: (t) =>
 			/\b(haz|hac[eé]|crea|cre[aá]|arma|arm[aá]|monta|lanza|pon|abre|abr[ií])(me|nos)? (una|la) encuesta\b/i.test(
@@ -307,7 +298,12 @@ export async function runAgent(req: AgentRequest): Promise<AgentResult> {
 		let reply: AssistantMessage;
 		steps++;
 		try {
-			reply = await llm.complete(effort, messages, toolsFor(lastStep));
+			reply = await llm.complete(
+				req.message.authorId,
+				effort,
+				messages,
+				toolsFor(lastStep),
+			);
 			error = undefined;
 		} catch (err) {
 			error = err;
