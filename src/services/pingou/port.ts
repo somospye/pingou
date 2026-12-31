@@ -145,20 +145,6 @@ export class DiscordPort implements ChatPort {
 		await this.client.channels.typing(channelId).catch(() => {});
 	}
 
-	async createThread(
-		channelId: string,
-		fromMessageId: string,
-		name: string,
-		text: string,
-	) {
-		const thread = await this.client.messages.thread(channelId, fromMessageId, {
-			name,
-			auto_archive_duration: 1440,
-		});
-		const messageId = await this.send(thread.id, text);
-		return { threadId: thread.id, messageId };
-	}
-
 	async createPoll(
 		channelId: string,
 		question: string,
