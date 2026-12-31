@@ -5,7 +5,7 @@ import { pingouRepository } from "@/repositories/pingouRepository";
 import { runAgent } from "./agent";
 import { mainChannelId } from "./channels";
 import { buildIncoming, describeChannel } from "./incoming";
-import { chatLimits } from "./limits";
+import { chatLimits, pollLimit } from "./limits";
 import { DailyLimitError, llm, utcDay } from "./llm";
 import { addNote } from "./memory";
 import { screenInput } from "./policy";
@@ -255,6 +255,7 @@ class PingouService {
 	/** Borra lo que ya pasó su tiempo: charlas, gasto por persona y límites. */
 	async cleanup() {
 		chatLimits.prune();
+		pollLimit.prune(Date.now());
 		const before = new Date(
 			Date.now() - CONFIG.AI.HISTORY.MAX_AGE_DAYS * DAY_MS,
 		);

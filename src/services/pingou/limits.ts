@@ -95,3 +95,6 @@ class ChatLimits {
 }
 
 export const chatLimits = new ChatLimits();
+
+const { POLLS } = CONFIG.AI.RATE_LIMITS;
+export const pollLimit = new UsageWindow(POLLS.MAX, POLLS.MINUTES * MINUTE_MS);

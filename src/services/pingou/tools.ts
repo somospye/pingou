@@ -6,6 +6,7 @@ import {
 import { wrapLinks } from "@/utils/aiReply";
 import type { Refs } from "./context";
 import { dueFromDayHour, whenFromText } from "./dates";
+import { pollLimit } from "./limits";
 import type { ToolDef } from "./llm";
 import { addNote, TRIVIAL_NOTE } from "./memory";
 import { BOT_NAME } from "./prompts";
@@ -576,12 +577,17 @@ async function createPoll(
 	if (!question || answers.length < 2) {
 		return "Error: hacen falta una pregunta y al menos 2 opciones";
 	}
+	const wait = pollLimit.freeAt(s.message.authorId) - Date.now();
+	if (wait > 0) {
+		return `Error: esta persona ya pidió una encuesta hace poco y no se creó otra. Dile que puede pedir la siguiente en ${Math.ceil(wait / 60_000)} minutos`;
+	}
 	const id = await s.port.createPoll(
 		s.message.channelId,
 		question.slice(0, 300),
 		answers,
 		Math.min(168, Math.max(1, hours)),
 	);
+	pollLimit.add(s.message.authorId, Date.now());
 	await saveOwn(
 		s,
 		id,

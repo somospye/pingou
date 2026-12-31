@@ -159,6 +159,8 @@ export const CONFIG = {
 				{ MAX: 100, MINUTES: 60 },
 			],
 			TOTAL: [{ MAX: 20, MINUTES: 1 }],
+			// Encuestas que crea a pedido de cada persona
+			POLLS: { MAX: 1, MINUTES: 60 },
 		},
 		// Cuántos días se guarda lo que gastó cada persona (/ai-usage)
 		USER_USAGE_DAYS: 30,
