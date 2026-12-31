@@ -1,7 +1,6 @@
 import {
 	and,
 	asc,
-	count,
 	desc,
 	eq,
 	gte,
@@ -22,6 +21,7 @@ import {
 	pingouNotes,
 	pingouReminders,
 	pingouUsage,
+	pingouUserUsage,
 } from "@/database/schemas/pingou";
 
 export type MessageRow = typeof pingouMessages.$inferSelect;
@@ -29,6 +29,36 @@ export type NewMessage = Omit<typeof pingouMessages.$inferInsert, "n">;
 export type NoteRow = typeof pingouNotes.$inferSelect;
 export type NoteKind = NoteRow["kind"];
 export type NewReminder = Omit<typeof pingouReminders.$inferInsert, "id">;
+
+interface CallUsage {
+	tokensIn: number;
+	tokensOut: number;
+	cost: number;
+}
+
+/** Suma una llamada a la fila que ya había de ese día. */
+function addCall(
+	table: typeof pingouUsage | typeof pingouUserUsage,
+	usage: CallUsage,
+) {
+	return {
+		calls: sql`${table.calls} + 1`,
+		tokensIn: sql`${table.tokensIn} + ${usage.tokensIn}`,
+		tokensOut: sql`${table.tokensOut} + ${usage.tokensOut}`,
+		cost: sql`${table.cost} + ${usage.cost}`,
+	};
+}
+
+/** Llamadas, tokens (los que lee y los que escribe) y costo de varios días. */
+function usageTotals(table: typeof pingouUsage | typeof pingouUserUsage) {
+	const total = (value: SQL) =>
+		sql<number>`coalesce(${value}, 0)`.mapWith(Number);
+	return {
+		calls: total(sum(table.calls)),
+		tokens: total(sql`sum(${table.tokensIn} + ${table.tokensOut})`),
+		cost: total(sum(table.cost)),
+	};
+}
 
 /** Lo que la IA guarda: charlas con ella, notas, recordatorios y uso. */
 export class PingouRepository {
@@ -158,23 +188,6 @@ export class PingouRepository {
 			.limit(options.limit);
 	}
 
-	/** Quiénes le hablaron más desde esa fecha, y cuántos mensajes. */
-	async topUsers(since: Date, limit: number) {
-		const messages = count();
-		return await db
-			.select({ userId: pingouMessages.userId, messages })
-			.from(pingouMessages)
-			.where(
-				and(
-					eq(pingouMessages.isBot, false),
-					gte(pingouMessages.createdAt, since),
-				),
-			)
-			.groupBy(pingouMessages.userId)
-			.orderBy(desc(messages))
-			.limit(limit);
-	}
-
 	async deleteMessage(id: string) {
 		await db.delete(pingouMessages).where(eq(pingouMessages.id, id));
 	}
@@ -291,36 +304,47 @@ export class PingouRepository {
 		return row ?? null;
 	}
 
-	/** Total desde ese día (AAAA-MM-DD) incluido. */
-	async usageSince(day: string): Promise<{ calls: number; cost: number }> {
+	/** Uso total desde ese día (AAAA-MM-DD) incluido. */
+	async usageSince(day: string) {
 		const [row] = await db
-			.select({
-				calls: sum(pingouUsage.calls).mapWith(Number),
-				cost: sum(pingouUsage.cost).mapWith(Number),
-			})
+			.select(usageTotals(pingouUsage))
 			.from(pingouUsage)
 			.where(gte(pingouUsage.day, day));
-		return { calls: row?.calls ?? 0, cost: row?.cost ?? 0 };
+		return row ?? { calls: 0, tokens: 0, cost: 0 };
 	}
 
-	async countCall(usage: {
-		day: string;
-		tokensIn: number;
-		tokensOut: number;
-		cost: number;
-	}) {
+	/** Quiénes gastaron más desde ese día incluido. */
+	async topSpenders(day: string, limit: number) {
+		const totals = usageTotals(pingouUserUsage);
+		return await db
+			.select({ userId: pingouUserUsage.userId, ...totals })
+			.from(pingouUserUsage)
+			.where(gte(pingouUserUsage.day, day))
+			.groupBy(pingouUserUsage.userId)
+			.orderBy(desc(totals.cost), desc(totals.tokens))
+			.limit(limit);
+	}
+
+	/** Suma una llamada al modelo al total del día y a quien la causó. */
+	async countCall(day: string, userId: string, usage: CallUsage) {
 		await db
 			.insert(pingouUsage)
-			.values({ ...usage, calls: 1 })
+			.values({ day, calls: 1, ...usage })
 			.onConflictDoUpdate({
 				target: pingouUsage.day,
-				set: {
-					calls: sql`${pingouUsage.calls} + 1`,
-					tokensIn: sql`${pingouUsage.tokensIn} + ${usage.tokensIn}`,
-					tokensOut: sql`${pingouUsage.tokensOut} + ${usage.tokensOut}`,
-					cost: sql`${pingouUsage.cost} + ${usage.cost}`,
-				},
+				set: addCall(pingouUsage, usage),
 			});
+		await db
+			.insert(pingouUserUsage)
+			.values({ day, userId, calls: 1, ...usage })
+			.onConflictDoUpdate({
+				target: [pingouUserUsage.day, pingouUserUsage.userId],
+				set: addCall(pingouUserUsage, usage),
+			});
+	}
+
+	async deleteUserUsageBefore(day: string) {
+		await db.delete(pingouUserUsage).where(lt(pingouUserUsage.day, day));
 	}
 }
 

@@ -160,6 +160,8 @@ export const CONFIG = {
 			],
 			TOTAL: [{ MAX: 20, MINUTES: 1 }],
 		},
+		// Cuántos días se guarda lo que gastó cada persona (/ai-usage)
+		USER_USAGE_DAYS: 30,
 		// Zona horaria de los recordatorios y de la hora que ve en el chat
 		TIME_ZONE: "America/Bogota",
 		// Charlas con Pingou: cuántos mensajes del canal lee en cada turno, de

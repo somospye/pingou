@@ -6,7 +6,7 @@ import { runAgent } from "./agent";
 import { mainChannelId } from "./channels";
 import { buildIncoming, describeChannel } from "./incoming";
 import { chatLimits } from "./limits";
-import { DailyLimitError, llm } from "./llm";
+import { DailyLimitError, llm, utcDay } from "./llm";
 import { addNote } from "./memory";
 import { screenInput } from "./policy";
 import { DiscordPort } from "./port";
@@ -252,7 +252,7 @@ class PingouService {
 		}
 	}
 
-	/** Borra las charlas que pasaron la retención y los límites ya vencidos. */
+	/** Borra lo que ya pasó su tiempo: charlas, gasto por persona y límites. */
 	async cleanup() {
 		chatLimits.prune();
 		const before = new Date(
@@ -260,6 +260,9 @@ class PingouService {
 		);
 		await pingouRepository.deleteMessagesOlderThan(before);
 		await aiHistoryRepository.deleteOlderThan(before);
+		await pingouRepository.deleteUserUsageBefore(
+			utcDay(Date.now() - CONFIG.AI.USER_USAGE_DAYS * DAY_MS),
+		);
 	}
 
 	// --- Lo que se puede borrar o cambiar a mano ---

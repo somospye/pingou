@@ -307,7 +307,12 @@ export async function runAgent(req: AgentRequest): Promise<AgentResult> {
 		let reply: AssistantMessage;
 		steps++;
 		try {
-			reply = await llm.complete(effort, messages, toolsFor(lastStep));
+			reply = await llm.complete(
+				req.message.authorId,
+				effort,
+				messages,
+				toolsFor(lastStep),
+			);
 			error = undefined;
 		} catch (err) {
 			error = err;

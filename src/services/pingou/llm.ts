@@ -93,7 +93,9 @@ class LlmClient {
 		return !!env.OPENROUTER_API_KEY;
 	}
 
+	/** `userId`: a quién le está contestando, para saber quién gasta. */
 	async complete(
+		userId: string,
 		effort: Effort,
 		messages: ChatMessage[],
 		tools: ToolDef[],
@@ -130,8 +132,7 @@ class LlmClient {
 			return call();
 		});
 		await pingouRepository
-			.countCall({
-				day: utcDay(),
+			.countCall(utcDay(), userId, {
 				tokensIn: response.usage?.prompt_tokens ?? 0,
 				tokensOut: response.usage?.completion_tokens ?? 0,
 				cost: response.usage?.cost ?? 0,

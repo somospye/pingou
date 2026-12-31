@@ -5,6 +5,7 @@ import {
 	index,
 	integer,
 	pgTable,
+	primaryKey,
 	serial,
 	text,
 	timestamp,
@@ -77,12 +78,30 @@ export const pingouReminders = pgTable(
 	(table) => [index("pingou_reminders_due_idx").on(table.dueAt)],
 );
 
-/** Uso del modelo por día, para el límite diario y para ver cuánto cuesta. */
-export const pingouUsage = pgTable("pingou_usage", {
-	day: varchar("day", { length: 10 }).primaryKey(),
+const usageColumns = () => ({
 	calls: integer("calls").default(0).notNull(),
 	tokensIn: integer("tokens_in").default(0).notNull(),
 	tokensOut: integer("tokens_out").default(0).notNull(),
 	/** En dólares, según OpenRouter. */
 	cost: doublePrecision("cost").default(0).notNull(),
 });
+
+/** Uso del modelo por día, para el límite diario y para ver cuánto cuesta. */
+export const pingouUsage = pgTable("pingou_usage", {
+	day: varchar("day", { length: 10 }).primaryKey(),
+	...usageColumns(),
+});
+
+/**
+ * Lo mismo por persona, para saber quién gasta más. Solo números; se borra
+ * pasados CONFIG.AI.USER_USAGE_DAYS.
+ */
+export const pingouUserUsage = pgTable(
+	"pingou_user_usage",
+	{
+		day: varchar("day", { length: 10 }).notNull(),
+		userId: varchar("user_id", { length: 64 }).notNull(),
+		...usageColumns(),
+	},
+	(table) => [primaryKey({ columns: [table.day, table.userId] })],
+);
