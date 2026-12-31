@@ -1,6 +1,7 @@
 import {
 	and,
 	asc,
+	count,
 	desc,
 	eq,
 	gte,
@@ -13,6 +14,7 @@ import {
 	or,
 	type SQL,
 	sql,
+	sum,
 } from "drizzle-orm";
 import { db } from "@/database";
 import {
@@ -156,6 +158,23 @@ export class PingouRepository {
 			.limit(options.limit);
 	}
 
+	/** Quiénes le hablaron más desde esa fecha, y cuántos mensajes. */
+	async topUsers(since: Date, limit: number) {
+		const messages = count();
+		return await db
+			.select({ userId: pingouMessages.userId, messages })
+			.from(pingouMessages)
+			.where(
+				and(
+					eq(pingouMessages.isBot, false),
+					gte(pingouMessages.createdAt, since),
+				),
+			)
+			.groupBy(pingouMessages.userId)
+			.orderBy(desc(messages))
+			.limit(limit);
+	}
+
 	async deleteMessage(id: string) {
 		await db.delete(pingouMessages).where(eq(pingouMessages.id, id));
 	}
@@ -270,6 +289,18 @@ export class PingouRepository {
 			.where(eq(pingouUsage.day, day))
 			.limit(1);
 		return row ?? null;
+	}
+
+	/** Total desde ese día (AAAA-MM-DD) incluido. */
+	async usageSince(day: string): Promise<{ calls: number; cost: number }> {
+		const [row] = await db
+			.select({
+				calls: sum(pingouUsage.calls).mapWith(Number),
+				cost: sum(pingouUsage.cost).mapWith(Number),
+			})
+			.from(pingouUsage)
+			.where(gte(pingouUsage.day, day));
+		return { calls: row?.calls ?? 0, cost: row?.cost ?? 0 };
 	}
 
 	async countCall(usage: {

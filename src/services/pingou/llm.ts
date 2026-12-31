@@ -42,6 +42,14 @@ interface RawCompletion {
 	usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
 }
 
+/** Lo que se usa de `GET /key`, en dólares. Sin límite, `limit` es null. */
+export interface KeyInfo {
+	usage_monthly: number;
+	limit: number | null;
+	limit_remaining: number | null;
+	limit_reset: string | null;
+}
+
 /** Errores que no se arreglan reintentando: clave mala, sin saldo, pedido inválido. */
 const PERMANENT = new Set([400, 401, 402, 403, 404]);
 
@@ -91,7 +99,7 @@ class LlmClient {
 		tools: ToolDef[],
 	): Promise<AssistantMessage> {
 		if (!this.configured) throw new LlmError("falta OPENROUTER_API_KEY", 401);
-		const used = (await pingouRepository.usageOn(today()))?.calls ?? 0;
+		const used = (await pingouRepository.usageOn(utcDay()))?.calls ?? 0;
 		if (used >= env.AI_DAILY_CALL_LIMIT) throw new DailyLimitError();
 
 		const settings = CONFIG.AI.EFFORT[effort];
@@ -123,7 +131,7 @@ class LlmClient {
 		});
 		await pingouRepository
 			.countCall({
-				day: today(),
+				day: utcDay(),
 				tokensIn: response.usage?.prompt_tokens ?? 0,
 				tokensOut: response.usage?.completion_tokens ?? 0,
 				cost: response.usage?.cost ?? 0,
@@ -139,6 +147,18 @@ class LlmClient {
 			content,
 			...(raw?.tool_calls?.length ? { tool_calls: raw.tool_calls } : {}),
 		};
+	}
+
+	/** Gasto y límite de la clave. No incluye el saldo de la cuenta. */
+	async keyInfo(): Promise<KeyInfo> {
+		const response = await fetch(`${CONFIG.AI.BASE_URL}/key`, {
+			headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` },
+			signal: AbortSignal.timeout(10_000),
+		});
+		if (!response.ok) {
+			throw new LlmError(`HTTP ${response.status}`, response.status);
+		}
+		return ((await response.json()) as { data: KeyInfo }).data;
 	}
 
 	private async request(
@@ -201,8 +221,9 @@ class LlmClient {
 
 export const llm = new LlmClient();
 
-function today(): string {
-	return new Date().toISOString().slice(0, 10);
+/** AAAA-MM-DD en UTC: así se guarda el uso de cada día. */
+export function utcDay(at = Date.now()): string {
+	return new Date(at).toISOString().slice(0, 10);
 }
 
 /** Algunos modelos devuelven el razonamiento dentro del texto. */

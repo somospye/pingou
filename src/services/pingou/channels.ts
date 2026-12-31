@@ -7,6 +7,15 @@ export function plainName(name: string): string {
 	return name.replace(/^[^\p{L}\p{N}]+/u, "") || name;
 }
 
+/** El canal donde está un hilo o un post de foro; si no es un hilo, el mismo. */
+export async function mainChannelId(
+	client: UsingClient,
+	channelId: string,
+): Promise<string> {
+	const channel = await client.channels.fetch(channelId).catch(() => null);
+	return channel?.isThread() ? channel.parentId : channelId;
+}
+
 const VIEW = PermissionFlagsBits.ViewChannel;
 // Con cualquiera de estos permisos, el rol es de staff
 const STAFF_PERMISSIONS =
