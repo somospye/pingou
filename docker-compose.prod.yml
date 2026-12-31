@@ -21,10 +21,18 @@ services:
       - POSTGRES_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-password}@db:5432/${DB_NAME:-pingou}
       - BOT_TOKEN=${BOT_TOKEN}
       - PUBLIC_KEY=${PUBLIC_KEY}
-      - AI_API_KEY=${AI_API_KEY}
+      # IA (OpenRouter). Sin la clave, Pingou avisa que la IA no está conectada
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - AI_DAILY_CALL_LIMIT=${AI_DAILY_CALL_LIMIT:-}
+      # Opcionales: búsqueda web, GitHub y mensajes de voz
+      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
       - CENSOR_WORDS_PATH=/app/censorWords.json
     volumes:
       - ./censorWords.json:/app/censorWords.json
+      # Opcional: ejemplos.json con charlas de muestra para el tono de la IA
+      - ./data/pingou:/app/data/pingou:ro
     restart: unless-stopped
 
 volumes:

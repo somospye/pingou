@@ -110,74 +110,36 @@ export const CONFIG = {
 			"ty",
 		],
 	},
+	// IA de Pingou (src/services/pingou). Solo contesta cuando lo mencionan o le
+	// responden: no usa el intent de Message Content.
 	AI: {
-		// Activa o desactiva la investigación web en respuestas de IA.
-		// Cuando está en false, el bot responde solo con el conocimiento del
-		// modelo (sin DDG/Jina), sin tocar el rate limit de research.
-		RESEARCH_ENABLED: true as boolean,
-		// Búsquedas web por usuario por minuto (las repreguntas también buscan)
-		RESEARCH_PER_MINUTE: 5,
-
-		// Modelos de NVIDIA NIM en orden de preferencia: si uno falla, tarda
-		// demasiado o responde vacío, se prueba el siguiente. FAST se usa para
-		// las preguntas comunes y COMPLEX cuando la pregunta es complicada
-		// (ver utils/aiComplexity.ts y el planner). `extra` se agrega tal cual al body de la request.
-		// Catálogo: https://build.nvidia.com/models
-		MODELS: {
-			FAST: [
-				{
-					id: "nvidia/nemotron-3.5-lightning-30b-a3b",
-					// Sin razonamiento previo para que responda rápido
-					extra: { chat_template_kwargs: { enable_thinking: false } },
-				},
-				{ id: "nvidia/nemotron-3.5-bolt-e4b" },
-			],
-			COMPLEX: [
-				{ id: "nvidia/nemotron-3.5-super-vl-120b-a12b" },
-				{ id: "nvidia/nemotron-3-ultra-550b-a55b" },
-			],
-			// Preguntas con imágenes adjuntas: solo modelos que aceptan imágenes.
-			// Si fallan, se responde con COMPLEX sin las imágenes.
-			VISION: [{ id: "nvidia/nemotron-3.5-super-vl-120b-a12b" }],
-		} as Record<
-			"FAST" | "COMPLEX" | "VISION",
-			ReadonlyArray<{ id: string; extra?: Record<string, unknown> }>
-		>,
-		// Tiempo máximo por modelo antes de pasar al siguiente
-		TIMEOUT_MS: { FAST: 20_000, COMPLEX: 60_000, VISION: 60_000 },
-
-		// Historial de conversación por usuario: últimos mensajes con Pingou
-		// que se le pasan al modelo como contexto. Se borra solo pasado
-		// MAX_AGE_DAYS y cada usuario puede borrarlo con /olvidar.
-		HISTORY: { MAX_MESSAGES: 10, MAX_AGE_DAYS: 7 },
-
-		// Adjuntos de texto (código, logs) que se leen e incluyen en la pregunta
-		ATTACHMENTS: { MAX_TEXT_BYTES: 100_000, MAX_TEXT_CHARS: 8_000 },
-
-		// Score por reputación de dominio para rankear URLs candidatas del
-		// SERP cuando hacemos research web. Las entradas se evalúan en orden:
-		// CADA regex que matchea suma su score al total (los puntos acumulan).
-		// Reordenar / editar este array cambia qué fuentes preferimos sin
-		// tocar código. Boost positivo para docs/oficiales/canónicas;
-		// penalización negativa para spam/clickbait/trackers.
-		URL_RANKING: [
-			// Boost — máxima prioridad: docs oficiales (regex de subdominio "docs")
-			{ pattern: /\bdocs?\.(?:[\w-]+\.)+\w+\//, score: 12 },
-			{ pattern: /developer\.mozilla\.org|mdn\b/, score: 10 },
-			// Source canónicas
-			{ pattern: /github\.com\/[^/]+\/[^/]+/, score: 8 },
-			{ pattern: /stackoverflow\.com\/questions/, score: 7 },
-			{ pattern: /wikipedia\.org\/wiki/, score: 6 },
-			// Sitios oficiales de proyectos (github.io, .io, .dev)
-			{ pattern: /github\.io/, score: 5 },
-			{ pattern: /\b(?:\w+\.)+(?:io|dev)\b/, score: 3 },
-			// Blogs técnicos conocidos
-			{ pattern: /dev\.to|medium\.com|hashnode\.com/, score: 2 },
-			// Penalizaciones
-			{ pattern: /pinterest|tiktok|facebook|instagram/, score: -8 },
-			{ pattern: /\/(?:tag|tags|category|categories)\//, score: -3 },
-			{ pattern: /[?&](?:utm_|fbclid|gclid|ref=)/, score: -2 },
-		] as ReadonlyArray<{ pattern: RegExp; score: number }>,
+		BASE_URL: "https://openrouter.ai/api/v1",
+		// Proveedores de OpenRouter en orden de preferencia. Todos aceptan
+		// imágenes y no guardan lo que reciben; no se usa ninguno fuera de la lista.
+		PROVIDERS: ["wafer", "cohere", "baseten", "deepinfra"],
+		// Cuánto piensa el modelo. HARD se usa con código, errores, archivos y
+		// posts de foro. El razonamiento cuenta dentro de MAX_TOKENS.
+		EFFORT: {
+			normal: { REASONING: "low", MAX_TOKENS: 3_000, TIMEOUT_MS: 60_000 },
+			hard: { REASONING: "high", MAX_TOKENS: 8_000, TIMEOUT_MS: 120_000 },
+		},
+		// Llamadas al modelo como máximo por turno, a la vez y por minuto
+		MAX_STEPS: 6,
+		MAX_PARALLEL: 4,
+		MAX_PER_MINUTE: 30,
+		// Zona horaria de los recordatorios y de la hora que ve en el chat
+		TIME_ZONE: "America/Bogota",
+		// Charlas con Pingou: cuántos mensajes del canal lee en cada turno, de
+		// cuántas horas atrás, y a los cuántos días se borran. Cada usuario puede
+		// borrar lo suyo con /olvidar.
+		HISTORY: { MAX_MESSAGES: 25, CONTEXT_HOURS: 24, MAX_AGE_DAYS: 7 },
+		ATTACHMENTS: {
+			MAX_IMAGES: 3,
+			MAX_IMAGE_BYTES: 5 * 1024 * 1024,
+			MAX_TEXT_BYTES: 2 * 1024 * 1024,
+			MAX_TEXT_CHARS: 12_000,
+			MAX_AUDIO_BYTES: 25 * 1024 * 1024,
+		},
 	},
 };
 
@@ -247,11 +209,26 @@ const Envscheme = z.object({
 	BOT_TOKEN: z.string(),
 	PUBLIC_KEY: z.optional(z.string()),
 	PORT: z.coerce.number().default(4444),
+	// IA: sin OPENROUTER_API_KEY queda apagada
+	OPENROUTER_API_KEY: z.string().optional(),
+	AI_MODEL: z.string().default("z-ai/glm-5.3-flash"),
+	// Cada respuesta usa de 1 a 6 llamadas al modelo
+	AI_DAILY_CALL_LIMIT: z.coerce.number().int().positive().default(800),
+	// Carpeta con ejemplos.json (charlas de muestra para el tono). No va al repo
+	AI_DATA_DIR: z.string().default("data/pingou"),
+	// Opcionales: mejor búsqueda web, más cupo en GitHub y mensajes de voz
+	TAVILY_API_KEY: z.string().optional(),
+	GITHUB_TOKEN: z.string().optional(),
+	GROQ_API_KEY: z.string().optional(),
 });
 type Env = z.infer<typeof Envscheme>;
 
 const Environment = (): Env => {
-	const result = Envscheme.safeParse(process.env);
+	// Docker Compose pasa como "" las variables que no están puestas
+	const defined = Object.fromEntries(
+		Object.entries(process.env).filter(([, value]) => value !== ""),
+	);
+	const result = Envscheme.safeParse(defined);
 	if (!result.success) {
 		const errorMessages = result.error.issues.map(
 			(issue) => `Field ${issue.path.join(".")} | Error ${issue.message}`,

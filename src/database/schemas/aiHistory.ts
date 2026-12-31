@@ -13,8 +13,8 @@ export const aiHistoryRoleEnum = pgEnum("ai_history_role", [
 	"assistant",
 ]);
 
-// Mensajes de cada usuario con Pingou (solo los que lo mencionan) y las
-// respuestas del bot, para darle contexto a la IA. Ver CONFIG.AI.HISTORY.
+// Historial de la IA anterior. Ya no se escribe: la IA nueva usa las tablas de
+// `pingou.ts`. Se puede borrar cuando quede vacía (ver aiHistoryRepository).
 export const aiHistory = pgTable(
 	"ai_history",
 	{
