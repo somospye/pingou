@@ -92,6 +92,13 @@ export const CONFIG = {
 		MAX_POINTS: 10,
 		MAX_USES_PER_POST: 5,
 	},
+	// Un código con botones cada día en CHANNELS.CHAT_PROGRAMADORES, sin IA. Las
+	// preguntas están en src/services/miniChallenges/questions.ts
+	MINI_CHALLENGES: {
+		// Hora a la que sale, de 0 a 23, en esta zona horaria
+		HOUR: 12,
+		TIME_ZONE: "America/Bogota",
+	},
 	// Topes de rep en las últimas 24 horas. Los admins no tienen topes y su rep
 	// no cuenta para el de nadie.
 	REP_LIMITS: {
