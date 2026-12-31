@@ -1,5 +1,5 @@
-import { eq, sql } from "drizzle-orm";
-import { db } from "@/database";
+import { eq, gt, sql } from "drizzle-orm";
+import { db, type Transaction } from "@/database";
 import { users } from "@/database/schemas/users";
 
 export class UsersRepository {
@@ -18,22 +18,28 @@ export class UsersRepository {
 		return existing[0] ?? { userId, rep: 0, repEmpleos: 0 };
 	}
 
-	async incrementRep(userId: string, points: number) {
-		await this.findOrCreate(userId);
-		const result = await db
-			.update(users)
-			.set({ rep: sql`${users.rep} + ${points}` })
-			.where(eq(users.userId, userId))
+	/** Suma rep y crea al usuario si no existe. */
+	async incrementRep(userId: string, points: number, tx: Transaction) {
+		const result = await tx
+			.insert(users)
+			.values({ userId, rep: points })
+			.onConflictDoUpdate({
+				target: users.userId,
+				set: { rep: sql`${users.rep} + ${points}` },
+			})
 			.returning();
 		return result[0]?.rep ?? 0;
 	}
 
-	async decrementRep(userId: string, points: number) {
-		await this.findOrCreate(userId);
-		const result = await db
-			.update(users)
-			.set({ rep: sql`${users.rep} - ${points}` })
-			.where(eq(users.userId, userId))
+	/** Resta rep sin bajar de 0 y crea al usuario si no existe. */
+	async decrementRep(userId: string, points: number, tx: Transaction) {
+		const result = await tx
+			.insert(users)
+			.values({ userId, rep: 0 })
+			.onConflictDoUpdate({
+				target: users.userId,
+				set: { rep: sql`GREATEST(${users.rep} - ${points}, 0)` },
+			})
 			.returning();
 		return result[0]?.rep ?? 0;
 	}
@@ -42,6 +48,7 @@ export class UsersRepository {
 		const result = await db
 			.select()
 			.from(users)
+			.where(gt(users.rep, 0))
 			.orderBy(sql`${users.rep} DESC`)
 			.limit(limit);
 		return result;

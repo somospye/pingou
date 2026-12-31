@@ -7,8 +7,11 @@ import {
 import { ButtonStyle, MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
 import { pendingRepRepository } from "@/repositories/pendingRepRepository";
+import { RepDeniedError } from "@/repositories/reputationRepository";
 import { reputationService } from "@/services/reputationService";
 import { Embeds, hasEmbed } from "@/utils/embeds";
+
+const ALREADY_PROCESSED = "Este punto de rep ya fue procesado.";
 
 type RawEmbed = {
 	fields?: Array<{ name: string; value: string; inline?: boolean }>;
@@ -66,24 +69,36 @@ export default class RepButtons extends ComponentCommand {
 		await ctx.deferUpdate();
 
 		const pending = await pendingRepRepository.findById(pendingId);
-		if (!pending) {
-			return ctx.editResponse({
-				content: "Este punto de rep ya fue procesado.",
-				embeds: [],
-				components: [],
-			});
+		if (!pending) return this.deny(ctx, ALREADY_PROCESSED);
+
+		if (pending.receiverId === ctx.author.id) {
+			return this.deny(ctx, "No puedes aprobar un punto de rep para ti.");
 		}
 
-		await pendingRepRepository.deleteById(pendingId);
+		const isAdmin = ctx.member?.roles.keys.includes(CONFIG.ROLES.ADMIN);
+		const reason = isAdmin ? "admin" : "ayuda";
 
-		const { points, addedRoles } = await reputationService.addRepAndCheckRoles(
-			ctx.client,
-			{
-				guildId,
-				receiverId: pending.receiverId,
-				giverId: ctx.author.id,
-			},
-		);
+		const result = await reputationService
+			.addRepAndCheckRoles(
+				ctx.client,
+				{
+					guildId,
+					receiverId: pending.receiverId,
+					giverId: ctx.author.id,
+					reason,
+				},
+				async (tx) => {
+					if (!(await pendingRepRepository.takeById(pendingId, tx))) {
+						throw new RepDeniedError("Ya procesado", ALREADY_PROCESSED);
+					}
+				},
+			)
+			.catch((err) => {
+				if (err instanceof RepDeniedError) return err;
+				throw err;
+			});
+		if (result instanceof RepDeniedError) return this.deny(ctx, result.message);
+		const { points, addedRoles } = result;
 
 		let receiverName = pending.receiverId;
 		try {
@@ -125,10 +140,11 @@ export default class RepButtons extends ComponentCommand {
 				points,
 				receiverId: pending.receiverId,
 				receiverName,
+				amount: 1,
+				reason,
 			})
 			.catch(console.error);
 
-		const remaining = await pendingRepRepository.findByMessageId(notifMsgId);
 		const embeds = ctx.interaction.message.embeds;
 
 		const existingEmbed = (hasEmbed(embeds) ? embeds[0] : {}) as RawEmbed;
@@ -144,7 +160,30 @@ export default class RepButtons extends ComponentCommand {
 		});
 		const updatedEmbed = { ...existingEmbed, fields };
 
-		const remainingButtons = remaining
+		await ctx
+			.editResponse({
+				embeds: [updatedEmbed],
+				components: [await this.pendingButtons(notifMsgId)],
+			})
+			.catch(console.error);
+	}
+
+	/**
+	 * Avisa solo a quien pulsó y actualiza los botones. No toca el embed: el que
+	 * trae la interacción puede ser anterior a la aprobación de otra persona.
+	 */
+	private async deny(
+		ctx: ComponentContext<typeof this.componentType>,
+		content: string,
+	) {
+		const buttons = await this.pendingButtons(ctx.interaction.message.id);
+		await ctx.editResponse({ components: [buttons] }).catch(console.error);
+		return ctx.followup({ content, flags: MessageFlags.Ephemeral });
+	}
+
+	private async pendingButtons(notifMsgId: string) {
+		const remaining = await pendingRepRepository.findByMessageId(notifMsgId);
+		const approveButtons = remaining
 			.sort((a, b) => a.id.localeCompare(b.id))
 			.map((r) => {
 				const idx = r.id.replace(`${notifMsgId}-`, "");
@@ -154,18 +193,13 @@ export default class RepButtons extends ComponentCommand {
 					.setStyle(ButtonStyle.Primary);
 			});
 
-		const row = new ActionRow<Button>().setComponents([
-			...remainingButtons,
+		return new ActionRow<Button>().setComponents([
+			...approveButtons,
 			new Button()
 				.setCustomId("rep-reject-all")
 				.setLabel("Eliminar")
 				.setStyle(ButtonStyle.Secondary),
 		]);
-
-		await ctx.editResponse({
-			embeds: [updatedEmbed],
-			components: [row],
-		});
 	}
 
 	private async handleReject(ctx: ComponentContext<typeof this.componentType>) {

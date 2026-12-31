@@ -1,4 +1,5 @@
 import {
+	type AllChannels,
 	Command,
 	type CommandContext,
 	createIntegerOption,
@@ -7,11 +8,16 @@ import {
 	Middlewares,
 	Options,
 } from "seyfert";
-import { MessageFlags } from "seyfert/lib/types";
 import { CONFIG } from "@/config";
+import type { Transaction } from "@/database";
+import { challengeRepository } from "@/repositories/challengeRepository";
+import { RepDeniedError } from "@/repositories/reputationRepository";
 import { reputationService } from "@/services/reputationService";
 import { Embeds } from "@/utils/embeds";
 import { cleanString } from "@/utils/string";
+
+const { MAX_POINTS, MAX_USES_PER_POST } = CONFIG.CHALLENGES;
+const { ADMIN_MAX_POINTS } = CONFIG.REP_LIMITS;
 
 const options = {
 	usuario: createUserOption({
@@ -22,10 +28,16 @@ const options = {
 		description: "Cantidad de puntos a agregar (por defecto 1)",
 		required: false,
 		min_value: 1,
-		max_value: 100,
+		max_value: ADMIN_MAX_POINTS,
 	}),
 };
 
+/**
+ * - Admin: hasta ADMIN_MAX_POINTS por vez y sin topes diarios.
+ * - Creador de retos, en una publicación que abrió en el foro de retos: hasta
+ *   MAX_POINTS por vez y MAX_USES_PER_POST veces por publicación.
+ * - Moderador o helper: 1 punto por vez.
+ */
 @Declare({
 	name: "add-rep",
 	description: "Agrega puntos de reputación a un usuario",
@@ -34,6 +46,7 @@ const options = {
 			CONFIG.ROLES.ADMIN,
 			CONFIG.ROLES.MODERATOR,
 			CONFIG.ROLES.HELPER,
+			CONFIG.ROLES.CHALLENGE_CREATOR,
 		],
 	},
 })
@@ -41,52 +54,83 @@ const options = {
 @Middlewares(["auth"])
 export default class AddRepCommand extends Command {
 	override async run(ctx: CommandContext<typeof options>) {
-		const { usuario: user, cantidad: amountRaw = 1 } = ctx.options;
+		const { usuario: user, cantidad: amount = 1 } = ctx.options;
 		const guildId = ctx.guildId;
 		if (!guildId || !ctx.member) return;
 
-		if (user.bot) {
-			return ctx.write({
-				embeds: [Embeds.errorEmbed("Error", "No podés darle rep a un bot.")],
-				flags: MessageFlags.Ephemeral,
-			});
-		}
+		await ctx.deferReply(true);
 
+		const fail = (title: string, detail: string) =>
+			ctx.editOrReply({ embeds: [Embeds.errorEmbed(title, detail)] });
+
+		if (user.bot) return fail("Error", "No puedes darle rep a un bot.");
 		if (user.id === ctx.author.id) {
-			return ctx.write({
-				embeds: [Embeds.errorEmbed("Error", "No te podés dar rep vos mismo.")],
-				flags: MessageFlags.Ephemeral,
-			});
+			return fail("Error", "No puedes darte rep a ti mismo.");
 		}
 
-		const userRoles = ctx.member.roles.keys ?? [];
-		const isAdmin =
-			CONFIG.ROLES.ADMIN && userRoles.includes(CONFIG.ROLES.ADMIN);
-		const amount = isAdmin ? amountRaw : 1;
+		const userRoles = ctx.member.roles.keys;
+		const isAdmin = userRoles.includes(CONFIG.ROLES.ADMIN);
+		const isStaff =
+			userRoles.includes(CONFIG.ROLES.MODERATOR) ||
+			userRoles.includes(CONFIG.ROLES.HELPER);
+		const inOwnChallenge =
+			!isAdmin &&
+			userRoles.includes(CONFIG.ROLES.CHALLENGE_CREATOR) &&
+			isOwnChallenge(await ctx.channel(), ctx.author.id);
 
-		if (!isAdmin && amountRaw > 1) {
-			await ctx.write({
-				embeds: [
-					Embeds.errorEmbed(
-						"Sin permiso",
-						"Solo los admins pueden dar más de 1 punto a la vez.",
-					),
-				],
-				flags: MessageFlags.Ephemeral,
-			});
-			return;
+		if (!isAdmin && !isStaff && !inOwnChallenge) {
+			return fail(
+				"Solo en tus retos",
+				`Puedes dar rep dentro de las publicaciones que abriste en <#${CONFIG.CHANNELS.CHALLENGES}>: hasta ${MAX_POINTS} por vez y ${MAX_USES_PER_POST} veces por publicación.`,
+			);
 		}
 
-		const { points, addedRoles } = await reputationService.addRepAndCheckRoles(
-			ctx.client,
-			{
-				guildId,
-				receiverId: user.id,
-				giverId: ctx.author.id,
-				amount,
-				reason: "manual",
-			},
-		);
+		const maxAmount = isAdmin
+			? ADMIN_MAX_POINTS
+			: inOwnChallenge
+				? MAX_POINTS
+				: 1;
+		if (amount > maxAmount) {
+			return fail(
+				"Demasiados puntos",
+				`Aquí puedes dar hasta ${maxAmount} de rep por vez.`,
+			);
+		}
+
+		const reason = isAdmin ? "admin" : inOwnChallenge ? "reto" : "manual";
+		let challengeUses = 0;
+		const reserveChallengeUse = async (tx: Transaction) => {
+			challengeUses = await challengeRepository.reserveUse(
+				{
+					threadId: ctx.channelId,
+					userId: user.id,
+					points: amount,
+					givenBy: ctx.author.id,
+				},
+				tx,
+			);
+		};
+
+		const result = await reputationService
+			.addRepAndCheckRoles(
+				ctx.client,
+				{
+					guildId,
+					receiverId: user.id,
+					giverId: ctx.author.id,
+					amount,
+					reason,
+				},
+				inOwnChallenge ? reserveChallengeUse : undefined,
+			)
+			.catch((err) => {
+				if (err instanceof RepDeniedError) return err;
+				throw err;
+			});
+		if (result instanceof RepDeniedError) {
+			return fail(result.title, result.message);
+		}
+		const { points, addedRoles } = result;
 
 		if (addedRoles.length) {
 			const roleNames = await Promise.all(
@@ -98,15 +142,17 @@ export default class AddRepCommand extends Command {
 				),
 			);
 
-			await ctx.client.messages.write(ctx.channelId, {
-				embeds: [
-					Embeds.repRoleUpEmbed({
-						userId: user.id,
-						roleNames,
-						points,
-					}),
-				],
-			});
+			await ctx.client.messages
+				.write(ctx.channelId, {
+					embeds: [
+						Embeds.repRoleUpEmbed({
+							userId: user.id,
+							roleNames,
+							points,
+						}),
+					],
+				})
+				.catch(console.error);
 		}
 
 		await reputationService
@@ -117,21 +163,31 @@ export default class AddRepCommand extends Command {
 				points,
 				receiverId: user.id,
 				receiverName: user.name,
+				amount,
+				reason,
 			})
 			.catch(console.error);
 
 		const singular = amount === 1;
 
-		await ctx.write({
+		await ctx.editOrReply({
 			embeds: [
 				Embeds.successEmbed(
 					"Reputación agregada",
-					cleanString`Se agreg${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"}* de reputación a <@${user.id}>.
+					cleanString`Se agreg${singular ? "ó" : "aron"} **${amount}** punto${singular ? "" : "s"} de reputación a <@${user.id}>.
                     Puntos actuales: **${points}**
-                    ${addedRoles.length > 0 ? `Nuevo rol: ${addedRoles.map((r) => `<@&${r}>`).join(", ")}` : ""}`,
+                    ${addedRoles.length > 0 ? `Nuevo rol: ${addedRoles.map((r) => `<@&${r}>`).join(", ")}` : ""}
+                    ${challengeUses > 0 ? `Usos en esta publicación: **${challengeUses}/${MAX_USES_PER_POST}**` : ""}`,
 				),
 			],
-			flags: MessageFlags.Ephemeral,
 		});
 	}
+}
+
+function isOwnChallenge(channel: AllChannels, userId: string) {
+	return (
+		channel.isThread() &&
+		channel.parentId === CONFIG.CHANNELS.CHALLENGES &&
+		channel.ownerId === userId
+	);
 }

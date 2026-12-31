@@ -19,7 +19,7 @@ const options = {
 
 @Declare({
 	name: "stats",
-	description: "Ve cuántos puntos de reputación tenés vos o algún usuario",
+	description: "Mira cuántos puntos de reputación tienes tú u otro usuario",
 })
 @Options(options)
 export default class StatsCommand extends Command {

@@ -752,27 +752,38 @@ export const Embeds = {
 	},
 
 	repLogEmbed(data: CreateRepLogI): Embed {
-		const roleText =
-			data.newRoles.length > 0
-				? `\nNuevo rol: ${data.newRoles.map((r) => `<@&${r}>`).join(", ")}`
-				: "";
+		const removed = data.amount < 0;
+		const isChallenge = data.reason === "reto";
+		const count = Math.abs(data.amount);
+		const plural = count === 1 ? "" : "s";
+
+		const details: string[] = [];
+		if (data.newRoles.length > 0) {
+			details.push(
+				`Nuevo rol: ${data.newRoles.map((r) => `<@&${r}>`).join(", ")}`,
+			);
+		}
+		if (isChallenge) details.push("Motivo: reto");
+
 		return new Embed()
-			.setTitle("Punto de reputación otorgado")
-			.setColor("Green")
+			.setTitle(
+				`${count} punto${plural} de reputación ${removed ? "quitado" : "otorgado"}${plural}`,
+			)
+			.setColor(removed ? "Red" : "Green")
 			.addFields([
 				{
-					name: "Ayudante",
+					name: removed ? "Usuario" : isChallenge ? "Participante" : "Ayudante",
 					value: `<@${data.receiverId}> (${data.receiverName})`,
 					inline: true,
 				},
 				{ name: "Puntos totales", value: `**${data.points}**`, inline: true },
 				{
-					name: "Otorgado por",
+					name: removed ? "Quitado por" : "Otorgado por",
 					value: `<@${data.giverId}> (${data.giverName})`,
 					inline: false,
 				},
 			])
-			.setDescription(roleText || undefined)
+			.setDescription(details.join("\n") || undefined)
 			.setTimestamp();
 	},
 
