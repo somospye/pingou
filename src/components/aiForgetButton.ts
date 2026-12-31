@@ -1,5 +1,5 @@
 import { ComponentCommand, type ComponentContext } from "seyfert";
-import { aiHistoryService } from "@/services/aiHistoryService";
+import { pingouService } from "@/services/pingou";
 import { buildStatus } from "@/utils/threadNotices";
 
 export const AI_FORGET_CONFIRM_PREFIX = "ai-forget-ok";
@@ -31,7 +31,7 @@ export default class AiForgetButton extends ComponentCommand {
 			return ctx.update(buildStatus("Esta confirmación no es tuya"));
 		}
 
-		const deleted = await aiHistoryService.forget(userId).catch((err) => {
+		const deleted = await pingouService.forget(userId).catch((err) => {
 			console.error("Failed to delete AI history:", err);
 			return null;
 		});
@@ -49,8 +49,8 @@ export default class AiForgetButton extends ComponentCommand {
 			buildStatus(
 				"Historial borrado",
 				deleted
-					? "Pingou ya no recuerda tus conversaciones anteriores."
-					: "No tenías conversaciones guardadas.",
+					? "Pingou ya no recuerda tus conversaciones ni lo que le contaste."
+					: "No tenías nada guardado.",
 			),
 		);
 	}
